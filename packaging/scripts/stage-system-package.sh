@@ -71,6 +71,7 @@ PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 . "$PROJECT_DIR/packaging/scripts/package-common.sh"
 FLAVOR=$(vocotype_flavor "$FLAVOR")
 PACKAGE_NAME=$(vocotype_flavor_field "$FLAVOR" package_name)
+DOC_NAMESPACE=$([[ "$FLAVOR" == uos ]] && printf 'vocotype-uos20' || printf 'vocotype-linux')
 INCLUDES_IBUS=$(vocotype_flavor_field "$FLAVOR" includes_ibus)
 INCLUDES_FCITX5=$(vocotype_flavor_field "$FLAVOR" includes_fcitx5)
 INCLUDES_UOS=$(vocotype_flavor_field "$FLAVOR" includes_uos)
@@ -152,9 +153,9 @@ LAUNCHER
       | sort -z | xargs -0 sha256sum > .native-payload.sha256
   )
   if [[ -d "$streaming_bundle/share/licenses" ]]; then
-    mkdir -p "$DESTDIR$PREFIX/share/licenses/vocotype-linux/native-streaming"
+    mkdir -p "$DESTDIR$PREFIX/share/licenses/$DOC_NAMESPACE/native-streaming"
     cp -a "$streaming_bundle/share/licenses/." \
-      "$DESTDIR$PREFIX/share/licenses/vocotype-linux/native-streaming/"
+      "$DESTDIR$PREFIX/share/licenses/$DOC_NAMESPACE/native-streaming/"
   fi
 elif [[ "$REQUIRE_STREAMING_BUNDLE" == 1 ]]; then
   echo "Required native ASR bundle is missing: $streaming_bundle" >&2
@@ -205,10 +206,14 @@ install -Dm644 "$PROJECT_DIR/resources/metainfo/io.github.LeonardNJU.VoCoType.me
   "$DESTDIR$PREFIX/share/metainfo/io.github.LeonardNJU.VoCoType.metainfo.xml"
 install -Dm644 "$PROJECT_DIR/web/icon-192.png" \
   "$DESTDIR$PREFIX/share/icons/hicolor/192x192/apps/vocotype.png"
-install -Dm644 "$PROJECT_DIR/LICENSE" "$DESTDIR$PREFIX/share/licenses/vocotype-linux/LICENSE"
-install -Dm644 "$PROJECT_DIR/README.md" "$DESTDIR$PREFIX/share/doc/vocotype-linux/README.md"
-install -Dm644 "$PROJECT_DIR/CHANGELOG.md" "$DESTDIR$PREFIX/share/doc/vocotype-linux/CHANGELOG.md"
+install -Dm644 "$PROJECT_DIR/LICENSE" "$DESTDIR$PREFIX/share/licenses/$DOC_NAMESPACE/LICENSE"
+install -Dm644 "$PROJECT_DIR/README.md" "$DESTDIR$PREFIX/share/doc/$DOC_NAMESPACE/README.md"
+install -Dm644 "$PROJECT_DIR/CHANGELOG.md" "$DESTDIR$PREFIX/share/doc/$DOC_NAMESPACE/CHANGELOG.md"
+if [[ "$FLAVOR" == uos && -f "$PROJECT_DIR/UPSTREAM_CHANGELOG.md" ]]; then
+  install -Dm644 "$PROJECT_DIR/UPSTREAM_CHANGELOG.md" \
+    "$DESTDIR$PREFIX/share/doc/$DOC_NAMESPACE/UPSTREAM_CHANGELOG.md"
+fi
 install -Dm644 "$PROJECT_DIR/docs/THIRD_PARTY_MODELS.md" \
-  "$DESTDIR$PREFIX/share/doc/vocotype-linux/THIRD_PARTY_MODELS.md"
+  "$DESTDIR$PREFIX/share/doc/$DOC_NAMESPACE/THIRD_PARTY_MODELS.md"
 
 echo "Staged native-only VoCoType $VERSION flavor=$FLAVOR under $DESTDIR"

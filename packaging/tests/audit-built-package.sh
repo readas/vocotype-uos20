@@ -123,7 +123,11 @@ if [[ "$expected_flavor" == uos ]]; then
   test -f "$work/root/usr/share/vocotype/uos/uos.json"
   test -f "$work/root/usr/lib/systemd/user/vocotype-uos.service"
   test -f "$work/root/etc/xdg/autostart/io.github.LeonardNJU.VoCoType.UOS.desktop"
-  test -f "$work/root/usr/share/doc/vocotype-linux/THIRD_PARTY_MODELS.md"
+  test -f "$work/root/usr/share/doc/vocotype-uos20/README.md"
+  test -f "$work/root/usr/share/doc/vocotype-uos20/changelog.gz"
+  test -f "$work/root/usr/share/doc/vocotype-uos20/UPSTREAM_CHANGELOG.md.gz"
+  test -f "$work/root/usr/share/doc/vocotype-uos20/THIRD_PARTY_MODELS.md"
+  test -f "$work/root/usr/share/licenses/vocotype-uos20/LICENSE"
 fi
 
 echo "BUILT_PACKAGE_AUDIT_OK $(basename "$package") flavor=$expected_flavor manager=$expected_manager"

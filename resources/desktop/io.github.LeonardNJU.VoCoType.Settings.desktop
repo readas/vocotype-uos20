@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=VoCoType Settings
-Name[zh_CN]=VoCoType 语音输入设置
-Comment=Configure voice input, terminology, AI polishing, diagnostics, and feedback
-Comment[zh_CN]=配置语音输入、用户词典、AI 润色、诊断与反馈
+Name=VoCoType UOS20 Settings
+Name[zh_CN]=VoCoType UOS20 语音输入设置
+Comment=Configure the independent VoCoType UOS20 voice input service
+Comment[zh_CN]=配置 VoCoType UOS20 离线语音输入、模型、词典和诊断
 Exec=/usr/bin/vocotype-settings
 Icon=vocotype
 Terminal=false

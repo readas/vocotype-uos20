@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=VoCoType Voice Input
-Comment=Push-to-talk offline voice input for UOS X11
+Name=VoCoType UOS20 Voice Input
+Comment=Independent push-to-talk offline voice input for UOS 20 X11
 Exec=vocotype-uos-daemon
 Terminal=false
 Categories=Utility;Accessibility;

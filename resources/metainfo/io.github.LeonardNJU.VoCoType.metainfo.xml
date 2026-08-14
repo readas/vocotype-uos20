@@ -1,77 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
+  <!-- The legacy component ID is retained for upgrade compatibility. -->
   <id>io.github.LeonardNJU.VoCoType</id>
-  <name>VoCoType</name>
-  <name xml:lang="zh-CN">VoCoType</name>
-  <summary>Offline push-to-talk voice input for UOS, IBus and Fcitx</summary>
-  <summary xml:lang="zh-CN">适用于 UOS、IBus 与 Fcitx 的离线语音输入工具</summary>
+  <name>VoCoType UOS20</name>
+  <name xml:lang="zh-CN">VoCoType UOS20</name>
+  <summary>Independent offline voice input for UOS 20 X11</summary>
+  <summary xml:lang="zh-CN">面向 UOS 20 X11 独立开发的离线语音输入工具</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <description>
-    <p>VoCoType provides push-to-talk offline speech input, a live waveform and transcript HUD, terminology handling, inverse text normalization, and optional AI polishing for Linux desktops.</p>
-    <p xml:lang="zh-CN">VoCoType 提供按键说话、实时声波与转写浮层、本地语音识别、术语库、文本规范化和可选的 AI 润色。</p>
-    <p xml:lang="zh-CN">安装后可在图形设置中下载并校验离线识别模型；模型与语音默认保存在本机。</p>
+    <p>VoCoType UOS20 is an independently maintained derivative for UOS Desktop 20, X11 and Fcitx 4. It is not an official UOS edition of the upstream VocoType-linux project.</p>
+    <p xml:lang="zh-CN">VoCoType UOS20 通过独立用户服务提供 F9 按住说话、离线识别、自动上屏、剪贴板恢复、识别历史、模型管理和诊断。</p>
+    <p xml:lang="zh-CN">上游基线为 VocoType-linux 5.0.0，提交 6dfe8b4；本项目版本和支持由 VoCoType UOS20 维护者独立提供。</p>
   </description>
   <launchable type="desktop-id">io.github.LeonardNJU.VoCoType.Settings.desktop</launchable>
   <provides>
     <binary>vocotype-settings</binary>
+    <binary>vocotype-uos-daemon</binary>
   </provides>
-  <url type="homepage">https://vocotype-linux.lsamc.website</url>
-  <url type="bugtracker">https://github.com/LeonardNJU/VocoType-linux/issues</url>
-  <url type="vcs-browser">https://github.com/LeonardNJU/VocoType-linux</url>
-  <developer id="io.github.leonardnju">
-    <name>VoCoType contributors</name>
+  <url type="homepage">https://gitee.com/superyangchaoren/vocotype-uos20</url>
+  <url type="bugtracker">https://gitee.com/superyangchaoren/vocotype-uos20/issues</url>
+  <url type="vcs-browser">https://gitee.com/superyangchaoren/vocotype-uos20</url>
+  <url type="contribute">https://github.com/LeonardNJU/VocoType-linux</url>
+  <developer id="com.gitee.superyangchaoren">
+    <name>VoCoType UOS20 contributors</name>
   </developer>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="5.0.0" date="2026-08-14">
+    <release version="1.0.0" date="2026-08-14">
       <description>
-        <p>Adds the UOS/X11 standalone daemon, live waveform HUD, real-time transcript preview, graphical model management with verification and resumable downloads, and release-grade UOS packaging.</p>
+        <p>First independent UOS 20 release with the X11/Fcitx 4 daemon, offline final auto-paste, waveform HUD, local history, model lifecycle, native settings and DPI-aware typography.</p>
       </description>
     </release>
-    <release version="5.0.0-beta.5" date="2026-07-30" type="development">
-      <description>
-        <p>Prepares the final offline ASR model and terminology hotword graph while the user is speaking across macOS, IBus, Fcitx 5, and Universal packages.</p>
-      </description>
-    </release>
-    <release version="5.0.0-beta.4" date="2026-07-29" type="development">
-      <description>
-        <p>Adds the native Apple Silicon macOS port and shared cross-platform runtime improvements while preserving all Linux fixes from 4.1.2 beta 1.</p>
-      </description>
-    </release>
-    <release version="4.1.2-beta.1" date="2026-07-28" type="development">
-      <description>
-        <p>Fixes ITN preview boolean parsing and makes PortAudio device selection stable across PipeWire and ALSA enumeration, including stereo capture downmixing.</p>
-      </description>
-    </release>
-    <release version="4.1.1-beta.3" date="2026-07-24" type="development">
-      <description>
-        <p>Applies recorded shortcuts through the live Fcitx configuration API, verifies runtime and disk state, and automatically repairs Beta 2 shortcut drift.</p>
-      </description>
-    </release>
-    <release version="4.1.1-beta.2" date="2026-07-24" type="development">
-      <description>
-        <p>Fixes Fcitx push-to-talk key release handling and ignores shortcut configuration left behind by uninstalled Fcitx addons.</p>
-      </description>
-    </release>
-    <release version="4.1.1-beta.1" date="2026-07-24" type="development">
-      <description>
-        <p>Reorganizes the repository by module ownership, colocates integrations and services with their tests and deployment assets, and adds structural architecture contracts.</p>
-      </description>
-    </release>
-    <release version="4.1.0-beta.1" date="2026-07-23" type="development">
-      <description>
-        <p>Adds recorded and conflict-checked voice shortcuts plus locked source-built Nix packages for Fcitx 5 and IBus.</p>
-      </description>
-    </release>
-    <release version="4.0.0-beta.1" date="2026-07-23" type="development">
-      <description>
-        <p>Completes the native C++ rewrite, restores the full settings experience, migrates legacy Fcitx profiles, and fixes voice editing, Core lifecycle, and 2-pass configuration.</p>
-      </description>
-    </release>
-    <release version="3.0.0-beta.3" date="2026-07-23" type="development" />
-    <release version="3.0.0-beta.2" date="2026-07-22" type="development" />
-    <release version="3.0.0-beta.1" date="2026-07-22" type="development" />
-    <release version="2.2.3" date="2026-04-06" />
   </releases>
 </component>

@@ -104,7 +104,11 @@ if [[ "$flavor" == uos ]]; then
     /usr/share/vocotype/uos/uos.json \
     /usr/lib/systemd/user/vocotype-uos.service \
     /etc/xdg/autostart/io.github.LeonardNJU.VoCoType.UOS.desktop \
-    /usr/share/doc/vocotype-linux/THIRD_PARTY_MODELS.md; do
+    /usr/share/doc/vocotype-uos20/README.md \
+    /usr/share/doc/vocotype-uos20/changelog.gz \
+    /usr/share/doc/vocotype-uos20/UPSTREAM_CHANGELOG.md.gz \
+    /usr/share/doc/vocotype-uos20/THIRD_PARTY_MODELS.md \
+    /usr/share/licenses/vocotype-uos20/LICENSE; do
     [[ -e "$path" ]] || { echo "missing UOS package path: $path" >&2; exit 1; }
   done
   file /usr/bin/vocotype-uos-daemon | grep -q ELF

@@ -1,21 +1,21 @@
-Source: vocotype-linux
+Source: vocotype-uos20
 Section: utils
 Priority: optional
-Maintainer: Leonard Li <leo@lsamc.website>
+Maintainer: 杨超人 <readas@126.com>
 Build-Depends: @BUILD_DEPENDS@
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
-Homepage: https://github.com/LeonardNJU/VocoType-linux
+Homepage: https://gitee.com/superyangchaoren/vocotype-uos20
 
 Package: @PACKAGE_NAME@
 Architecture: amd64
 Depends: @DEPENDS@
-Provides: vocotype-linux-runtime
+Provides: vocotype-uos20-runtime
 Conflicts: @CONFLICTS@
 Replaces: @CONFLICTS@
 Description: @SUMMARY@
- VoCoType provides push-to-talk offline speech input, terminology handling,
+ VoCoType UOS20 provides push-to-talk offline speech input, terminology handling,
  inverse text normalization, and optional AI polishing through an
- OpenAI-compatible API. This flavor installs the @TITLE@ integration,
+ OpenAI-compatible API. This independent derivative installs the @TITLE@ integration,
  the native C++ core, compiled desktop integrations, and native ASR runtime.
  The installed runtime contains only compiled executables and shared resources.

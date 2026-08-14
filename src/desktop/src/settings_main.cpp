@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <ctime>
@@ -4037,7 +4038,7 @@ GtkWidget *build_playground(SettingsWindow &window) {
 
 std::string doctor_report() {
   std::ostringstream report;
-  report << "VoCoType Native Doctor\n\n";
+  report << "VoCoType UOS20 Doctor " VOCOTYPE_VERSION "\n\n";
   auto check = [&](const std::string &name, bool pass,
                    const std::string &details) {
     report << (pass ? "[PASS] " : "[FAIL] ") << name << " — " << details
@@ -4063,6 +4064,12 @@ std::string doctor_report() {
   check("terms",
         std::filesystem::is_regular_file(vocotype::desktop::terms_path()),
         vocotype::desktop::terms_path().string());
+  GdkScreen *screen = gdk_screen_get_default();
+  const double dpi = screen ? gdk_screen_get_resolution(screen) : -1.0;
+  check("桌面缩放 / DPI", dpi >= 72.0 && dpi <= 288.0,
+        dpi > 0.0 ? std::to_string(static_cast<int>(std::lround(dpi))) +
+                        " DPI；设置页使用 pt 字号跟随系统缩放"
+                  : "GTK 未能获取桌面 DPI");
   try {
     const auto devices = vocotype::desktop::list_input_devices();
     check("音频设备", !devices.empty(),
@@ -4406,21 +4413,30 @@ GtkWidget *build_doctor(SettingsWindow &window) {
 
   GtkWidget *version_card = sui::make_card();
   window.version_status = GTK_LABEL(
-      sui::make_status_label((std::string("当前版本：") + VOCOTYPE_VERSION +
-                              "；尚未查询 GitHub 最新 release。")
+      sui::make_status_label((std::string("VoCoType UOS20 ") +
+                              VOCOTYPE_VERSION +
+                              "；上游基线 VocoType-linux 5.0.0 / 6dfe8b4")
                                  .c_str()));
-  GtkWidget *latest = gtk_button_new_with_label("查询 GitHub 最新版本");
+  GtkWidget *project_link = gtk_button_new_with_label("打开本项目 Gitee");
+  GtkWidget *upstream_link = gtk_button_new_with_label("打开上游 GitHub");
   gtk_box_pack_start(
       GTK_BOX(version_card),
       sui::make_row(
-          "版本与远程完整性",
-          "查询 release 版本；本地 native payload 仍由 SHA-256 清单独立校验。",
-          latest),
+          "项目版本",
+          "本项目是独立维护的 UOS 20 衍生项目，不是上游官方 UOS 版本。",
+          GTK_WIDGET(window.version_status)),
       FALSE, FALSE, 0);
   gtk_box_pack_start(
       GTK_BOX(version_card),
-      sui::make_row("查询结果", "", GTK_WIDGET(window.version_status)), FALSE,
-      FALSE, 0);
+      sui::make_row("本项目", "superyangchaoren/vocotype-uos20",
+                    project_link),
+      FALSE, FALSE, 0);
+  gtk_box_pack_start(
+      GTK_BOX(version_card),
+      sui::make_row("上游来源",
+                    "LeonardNJU/VocoType-linux 5.0.0，基线提交 6dfe8b4",
+                    upstream_link),
+      FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(page.content), version_card, FALSE, FALSE, 0);
 
   GtkWidget *actions = sui::make_button_row();
@@ -4458,25 +4474,21 @@ GtkWidget *build_doctor(SettingsWindow &window) {
                            }),
                            &window);
   g_signal_connect_swapped(
-      latest, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
-        set_label(self->version_status, "正在查询 GitHub release…");
-        run_async(
-            [] { return query_latest_release(); },
-            [self](Json result) {
-              if (!result.value("success", false)) {
-                set_label(self->version_status,
-                          "版本查询失败：" + result.value("error", "unknown"));
-                return;
-              }
-              const std::string latest_tag = result.value("latest", "unknown");
-              set_label(self->version_status,
-                        "当前版本：" VOCOTYPE_VERSION "；最新 release：" +
-                            latest_tag +
-                            (result.value("published_at", "").empty()
-                                 ? ""
-                                 : "；发布时间：" +
-                                       result.value("published_at", "")));
-            });
+      project_link, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
+        std::string error;
+        if (!open_uri(GTK_WINDOW(self->window),
+                      "https://gitee.com/superyangchaoren/vocotype-uos20",
+                      error))
+          set_label(self->support_status, "打开本项目仓库失败：" + error);
+      }),
+      &window);
+  g_signal_connect_swapped(
+      upstream_link, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
+        std::string error;
+        if (!open_uri(GTK_WINDOW(self->window),
+                      "https://github.com/LeonardNJU/VocoType-linux/tree/6dfe8b44d5e0ccefc43369392a72b628c6115160",
+                      error))
+          set_label(self->support_status, "打开上游仓库失败：" + error);
       }),
       &window);
   g_signal_connect_swapped(
@@ -4606,7 +4618,7 @@ void activate(GtkApplication *application, gpointer user_data) {
                    G_CALLBACK(capture_hotkey_press), window);
   g_signal_connect(window->window, "key-release-event",
                    G_CALLBACK(capture_hotkey_release), window);
-  gtk_window_set_title(GTK_WINDOW(window->window), "VoCoType 设置");
+  gtk_window_set_title(GTK_WINDOW(window->window), "VoCoType UOS20 设置");
   gtk_window_set_default_size(GTK_WINDOW(window->window), 1160, 790);
   gtk_widget_set_size_request(window->window, 760, 560);
 
@@ -4619,7 +4631,7 @@ void activate(GtkApplication *application, gpointer user_data) {
       "vocotype", GTK_ICON_SIZE_LARGE_TOOLBAR);
   gtk_image_set_pixel_size(GTK_IMAGE(brand_icon), 32);
   GtkWidget *brand_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
-  GtkWidget *brand_title = gtk_label_new("VoCoType");
+  GtkWidget *brand_title = gtk_label_new("VoCoType UOS20");
   GtkWidget *brand_subtitle = gtk_label_new(
       (std::string("语音输入设置 · ") + VOCOTYPE_VERSION).c_str());
   gtk_label_set_xalign(GTK_LABEL(brand_title), 0.0F);

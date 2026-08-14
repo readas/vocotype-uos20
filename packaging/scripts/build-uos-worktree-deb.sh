@@ -17,7 +17,7 @@ command -v dpkg-buildpackage >/dev/null 2>&1 || { echo "dpkg-buildpackage is req
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-src="$work/VocoType-linux-$VERSION"
+src="$work/vocotype-uos20-$VERSION"
 mkdir -p "$src" "$OUT"
 tar -C "$ROOT" --exclude=.git --exclude=build --exclude=dist \
   --exclude=src/workers/funasr/build -cf - . | tar -C "$src" -xf -

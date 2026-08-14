@@ -8,7 +8,7 @@ window {
   background-color: #f7f9fc;
   color: #252a33;
   font-family: "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
-  font-size: 14px;
+  font-size: 10.5pt;
 }
 headerbar {
   background-color: #ffffff;
@@ -19,12 +19,12 @@ headerbar {
 }
 .app-brand { margin-left: 4px; }
 .app-title {
-  font-size: 17px;
+  font-size: 12.75pt;
   font-weight: 600;
   color: #252a33;
 }
 .app-subtitle {
-  font-size: 12px;
+  font-size: 9pt;
   color: #757d89;
 }
 .sidebar {
@@ -35,17 +35,17 @@ headerbar {
 }
 .page { padding: 26px 30px 34px 30px; }
 .page-title {
-  font-size: 25px;
+  font-size: 18.75pt;
   font-weight: 700;
   color: #252a33;
 }
 .page-subtitle {
-  font-size: 13px;
+  font-size: 9.75pt;
   color: #737c89;
   margin-bottom: 10px;
 }
 .section-title {
-  font-size: 16px;
+  font-size: 12pt;
   font-weight: 600;
   color: #343b46;
   margin-top: 6px;
@@ -65,20 +65,20 @@ headerbar {
   border-bottom-width: 0;
 }
 .row-title {
-  font-size: 14px;
+  font-size: 10.5pt;
   font-weight: 600;
   color: #343b46;
 }
 .row-subtitle {
-  font-size: 12px;
+  font-size: 9pt;
   color: #7b8491;
 }
-.caption { color: #7b8491; font-size: 12px; }
+.caption { color: #7b8491; font-size: 9pt; }
 .status-pass { color: #168b46; font-weight: 600; }
 .status-warn { color: #a66a00; font-weight: 600; }
 .status-fail { color: #bf2c2c; font-weight: 600; }
-.hero-title { font-size: 20px; font-weight: 600; }
-.hero-subtitle { font-size: 14px; color: #59616d; }
+.hero-title { font-size: 15pt; font-weight: 600; }
+.hero-subtitle { font-size: 10.5pt; color: #59616d; }
 .monospace { font-family: monospace; }
 .preview {
   background-color: #f3f6fa;
@@ -108,7 +108,7 @@ headerbar {
 }
 .nav-list row label {
   color: #3e4652;
-  font-size: 15px;
+  font-size: 11.25pt;
   font-weight: 400;
 }
 .nav-list row:selected {
@@ -124,7 +124,7 @@ button {
   min-height: 32px;
   border-radius: 7px;
   padding: 2px 12px;
-  font-size: 14px;
+  font-size: 10.5pt;
 }
 button.suggested-action {
   background-image: none;
@@ -135,7 +135,7 @@ button.suggested-action {
 entry, combobox button, spinbutton {
   min-height: 32px;
   border-radius: 7px;
-  font-size: 14px;
+  font-size: 10.5pt;
 }
 switch { min-width: 38px; }
 textview { padding: 8px; }

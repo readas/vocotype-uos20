@@ -146,6 +146,15 @@ GtkWidget *make_label(const char *text, const char *style_class = nullptr) {
   gtk_label_set_xalign(GTK_LABEL(widget), 0.0F);
   gtk_label_set_line_wrap(GTK_LABEL(widget), TRUE);
   gtk_label_set_line_wrap_mode(GTK_LABEL(widget), PANGO_WRAP_WORD_CHAR);
+  // A wrapping GtkLabel still advertises the entire unwrapped sentence as its
+  // natural width. Cap that request so rows can reserve space for trailing
+  // controls instead of making the window wider or clipping the controls.
+  const std::string style = style_class ? style_class : "";
+  gtk_label_set_max_width_chars(
+      GTK_LABEL(widget),
+      style == "row-title" || style == "row-subtitle"
+          ? 34
+          : (style == "page-subtitle" ? 62 : 56));
   if (style_class)
     add_class(widget, style_class);
   return widget;
@@ -210,9 +219,10 @@ GtkWidget *make_section_heading(const char *title, const char *subtitle) {
 
 GtkWidget *make_row(const char *title, const char *subtitle,
                     GtkWidget *control) {
-  // Start compact so natural-size negotiation never locks the window wide;
-  // the allocation callback switches spacious windows back to a row layout.
-  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+  // Keep action controls in a stable trailing column. Changing orientation
+  // from a size-allocate callback leaves hidden GtkStack pages in their
+  // initial vertical state until each page is shown or the window is resized.
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
   add_class(row, "card-row");
   GtkWidget *labels = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
   gtk_box_pack_start(GTK_BOX(labels), make_label(title, "row-title"), FALSE,
@@ -237,29 +247,9 @@ GtkWidget *make_row(const char *title, const char *subtitle,
       g_list_free(cells);
     }
     gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(control, GTK_ALIGN_END);
+    gtk_widget_set_hexpand(control, FALSE);
     gtk_box_pack_end(GTK_BOX(row), control, FALSE, FALSE, 0);
-    g_object_set_data(G_OBJECT(row), "vocotype-row-control", control);
-    g_signal_connect(
-        row, "size-allocate",
-        G_CALLBACK(+[](GtkWidget *widget, GtkAllocation *allocation, gpointer) {
-          GtkWidget *child = GTK_WIDGET(g_object_get_data(
-              G_OBJECT(widget), "vocotype-row-control"));
-          if (!child)
-            return;
-          GtkWidget *toplevel = gtk_widget_get_toplevel(widget);
-          const int window_width = GTK_IS_WINDOW(toplevel)
-                                       ? gtk_widget_get_allocated_width(toplevel)
-                                       : allocation->width;
-          const bool compact = window_width < 1000 || allocation->width < 620;
-          gtk_orientable_set_orientation(
-              GTK_ORIENTABLE(widget),
-              compact ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
-          gtk_widget_set_halign(child,
-                                compact ? GTK_ALIGN_FILL : GTK_ALIGN_END);
-          gtk_widget_set_hexpand(child, compact);
-          gtk_widget_set_margin_top(child, compact ? 10 : 0);
-        }),
-        nullptr);
   }
   return row;
 }
@@ -274,10 +264,10 @@ GtkWidget *make_entry(int width_chars) {
   GtkWidget *entry = gtk_entry_new();
   // Entries expand into available space; a small natural width is important
   // so API URLs and model names can reflow instead of imposing a window min.
-  gtk_entry_set_width_chars(GTK_ENTRY(entry),
-                            width_chars < 12 ? 12 : width_chars);
-  gtk_entry_set_max_width_chars(GTK_ENTRY(entry),
-                                width_chars < 46 ? 46 : width_chars);
+  const int preferred_width =
+      width_chars < 12 ? 12 : (width_chars > 30 ? 30 : width_chars);
+  gtk_entry_set_width_chars(GTK_ENTRY(entry), preferred_width);
+  gtk_entry_set_max_width_chars(GTK_ENTRY(entry), 40);
   gtk_widget_set_hexpand(entry, TRUE);
   gtk_widget_set_halign(entry, GTK_ALIGN_END);
   return entry;
@@ -307,29 +297,14 @@ GtkWidget *make_preview_label(const char *text) {
 }
 
 GtkWidget *make_button_row() {
-  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-  g_signal_connect(
-      row, "size-allocate",
-      G_CALLBACK(+[](GtkWidget *widget, GtkAllocation *, gpointer) {
-        GtkWidget *toplevel = gtk_widget_get_toplevel(widget);
-        const int width = GTK_IS_WINDOW(toplevel)
-                              ? gtk_widget_get_allocated_width(toplevel)
-                              : 0;
-        GList *children = gtk_container_get_children(GTK_CONTAINER(widget));
-        const int child_count = g_list_length(children);
-        g_list_free(children);
-        const bool compact_many_actions = width < 1000 && child_count > 3;
-        gtk_orientable_set_orientation(
-            GTK_ORIENTABLE(widget),
-            compact_many_actions ? GTK_ORIENTATION_VERTICAL
-                                 : GTK_ORIENTATION_HORIZONTAL);
-      }),
-      nullptr);
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_halign(row, GTK_ALIGN_START);
   return row;
 }
 
 GtkWidget *make_status_label(const char *text) {
   GtkWidget *widget = make_label(text);
+  gtk_label_set_max_width_chars(GTK_LABEL(widget), 38);
   gtk_label_set_selectable(GTK_LABEL(widget), TRUE);
   return widget;
 }

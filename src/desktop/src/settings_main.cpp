@@ -4849,8 +4849,18 @@ void activate(GtkApplication *application, gpointer user_data) {
     const auto visible = [](GtkWidget *widget) {
       return widget && gtk_widget_get_visible(widget);
     };
+    const auto parent_is_horizontal = [](GtkWidget *widget) {
+      GtkWidget *parent = widget ? gtk_widget_get_parent(widget) : nullptr;
+      return parent && GTK_IS_ORIENTABLE(parent) &&
+             gtk_orientable_get_orientation(GTK_ORIENTABLE(parent)) ==
+                 GTK_ORIENTATION_HORIZONTAL;
+    };
     Json result{
         {"framework", framework},
+        {"hotkey_row_horizontal", parent_is_horizontal(GTK_WIDGET(
+                                      window->transcribe_hotkey_button))},
+        {"model_actions_horizontal",
+         parent_is_horizontal(window->model_download_button)},
         {"rime_resource_visible", visible(window->rime_resource_row)},
         {"ibus_advanced_visible", visible(window->ibus_advanced_card)},
         {"rime_schema_visible", visible(window->ibus_advanced_card) &&

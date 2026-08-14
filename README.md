@@ -1,5 +1,22 @@
 # VoCoType-linux
 
+> **UOS 20 / Fcitx 4 适配版**<br>
+> 本仓库在上游 [LeonardNJU/VocoType-linux](https://github.com/LeonardNJU/VocoType-linux) 基础上，增加统信 UOS Desktop 20、X11 与 Fcitx 4 环境的独立语音输入后台。项目主页与国内镜像：<https://gitee.com/superyangchaoren/vocotype-uos20>。
+
+## UOS 20 快速开始
+
+适用环境：UOS Desktop 20 专业版、x86_64、X11、Fcitx 4。UOS 版本不替换现有输入法，而是通过独立用户服务提供全局按住说话。
+
+```bash
+git clone https://gitee.com/superyangchaoren/vocotype-uos20.git
+cd vocotype-uos20
+bash scripts/install/uos/install.sh --download-models
+```
+
+安装完成后，在任意文本输入框按住 `F9` 说话，松开后完成离线识别并上屏。最终结果同时保存在“VoCoType 设置 → 识别历史”和系统剪贴板中。AI 润色与安全语音命令分别使用 `Shift+F9`、`Ctrl+F9`。
+
+当前发布边界：整句离线识别与最终上屏为默认稳定路径；在线模型提供流式识别能力，但“边识别边直接改写第三方应用光标文字”在 Fcitx 4/X11 下仍属于实验功能，默认关闭。完整状态、模型来源和 DEB 安装说明见 [UOS 5.0.0 发布候选说明](docs/UOS-5.0.0-RELEASE.md)。
+
 <p align="center">
   <img src="web/og-image.png" alt="VoCoType Linux — 按住语音快捷键说话，松开即可输入文字" width="100%">
 </p>

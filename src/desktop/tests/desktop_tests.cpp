@@ -78,6 +78,37 @@ int main() {
   require(!preview.has_text() && preview.display_text().empty(),
           "streaming preview reset retained stale text");
 
+  require(reconcile_final_transcript("这是完整的实时识别内容",
+                                     "这是完整的实时") ==
+              "这是完整的实时识别内容",
+          "truncated offline final erased a fuller streaming transcript");
+  require(reconcile_final_transcript("今天的天气真的很好",
+                                     "今天的天气，真的很好。") ==
+              "今天的天气，真的很好。",
+          "similarly sized corrected offline final did not win");
+  require(reconcile_final_transcript("错误的在线猜测很长很长",
+                                     "正确结果") == "正确结果",
+          "unrelated online preview overrode the offline final");
+
+  LiveCommitTranscript live_commit;
+  require(!live_commit.update_partial("这是第一句话。后面").has_value(),
+          "live commit accepted an unstable first preview");
+  const auto sentence =
+      live_commit.update_partial("这是第一句话。后面的内容");
+  require(sentence.has_value() && *sentence == "这是第一句话。",
+          "live commit did not flush a stable sentence");
+  require(live_commit.committed_text() == "这是第一句话。",
+          "live commit lost its committed prefix");
+  const auto final_tail =
+      live_commit.final_suffix("这是第一句话。后面的内容完成。");
+  require(final_tail.has_value() && *final_tail == "后面的内容完成。",
+          "live commit final suffix duplicated committed text");
+  require(!live_commit.final_suffix("最终结果发生了前缀修订").has_value(),
+          "live commit accepted an incompatible final revision");
+  live_commit.reset();
+  require(!live_commit.has_committed_text(),
+          "live commit reset retained committed text");
+
   const Hotkey normal = parse_hotkey("F9");
   const Hotkey polish = parse_hotkey("Shift+F9");
   const Hotkey edit = parse_hotkey("Ctrl+Alt_R");

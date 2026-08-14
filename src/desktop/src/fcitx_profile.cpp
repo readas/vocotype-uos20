@@ -105,7 +105,11 @@ void replace_profile_value(ProfileBlock &block, const std::string &key,
       ++value_begin;
     const std::string prefix = line.substr(0, value_begin);
     const std::string ending =
-        line.ends_with("\r\n") ? "\r\n" : (line.ends_with("\n") ? "\n" : "");
+        (line.size() >= 2 && line.compare(line.size() - 2, 2, "\r\n") == 0)
+            ? "\r\n"
+            : ((line.size() >= 1 && line.compare(line.size() - 1, 1, "\n") == 0)
+                   ? "\n"
+                   : "");
     block.lines[index] = prefix + value + ending;
     return;
   }
@@ -113,9 +117,9 @@ void replace_profile_value(ProfileBlock &block, const std::string &key,
 
 std::string block_newline(const ProfileBlock &block) {
   for (const auto &line : block.lines) {
-    if (line.ends_with("\r\n"))
+    if (line.size() >= 2 && line.compare(line.size() - 2, 2, "\r\n") == 0)
       return "\r\n";
-    if (line.ends_with("\n"))
+    if (!line.empty() && line.compare(line.size() - 1, 1, "\n") == 0)
       return "\n";
   }
   return "\n";
@@ -245,7 +249,7 @@ migrate_legacy_fcitx_profile(const std::filesystem::path &profile) {
       } else {
         const auto non_keyboard = std::find_if(
             items.begin(), items.end(), [](const std::string &name) {
-              return !name.starts_with("keyboard-");
+              return name.compare(0, 9, "keyboard-") != 0;
             });
         if (non_keyboard != items.end())
           fallback = *non_keyboard;

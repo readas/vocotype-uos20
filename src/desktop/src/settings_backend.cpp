@@ -266,10 +266,10 @@ std::string installation_id() {
 }
 
 bool valid_feedback_endpoint(const std::string &endpoint) {
-  return endpoint.starts_with("https://") ||
-         endpoint.starts_with("http://127.0.0.1") ||
-         endpoint.starts_with("http://localhost") ||
-         endpoint.starts_with("http://[::1]");
+  return endpoint.compare(0, 8, "https://") == 0 ||
+         endpoint.compare(0, 17, "http://127.0.0.1") == 0 ||
+         endpoint.compare(0, 16, "http://localhost") == 0 ||
+         endpoint.compare(0, 11, "http://[::1]") == 0;
 }
 
 Json core_request(const Json &request, int timeout_ms) {

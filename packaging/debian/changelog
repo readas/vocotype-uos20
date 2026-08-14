@@ -1,11 +1,13 @@
-vocotype-linux (5.0.0~beta5-1) unstable; urgency=medium
+vocotype-linux (5.0.0-1) unstable; urgency=medium
 
-  * Add the native macOS port and shared cross-platform runtime changes.
-  * Preserve Linux IBus and Fcitx 5 package behavior while extending release CI.
-  * Fix recorder cancellation, short-recording lifecycle, and shared streaming recovery.
-  * Include all robustness fixes shipped in v4.1.2 beta 1.
+  * Add the standalone UOS/X11 push-to-talk daemon and desktop autostart.
+  * Add a compact real-audio waveform HUD, revisable cursor-side streaming
+    text, final-result correction, and local copyable recognition history.
+  * Add graphical model status, verified download, repair, cancellation, and resume.
+  * Package the native FunASR runtime while keeping user-downloaded models outside
+    the DEB for smaller upgrades and explicit model licensing.
 
- -- Leonard Li <leo@lsamc.website>  Wed, 29 Jul 2026 02:30:00 +0800
+ -- Leonard Li <leo@lsamc.website>  Fri, 14 Aug 2026 17:00:00 +0800
 
 vocotype-linux (4.1.2~beta1-1) unstable; urgency=medium
 

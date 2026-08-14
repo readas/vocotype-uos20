@@ -1,0 +1,13 @@
+{
+  "asr": {
+    "native_enabled": true,
+    "use_vad": true,
+    "use_punc": true
+  },
+  "asr_streaming": {
+    "enabled": true,
+    "live_commit": false,
+    "idle_timeout_s": 300,
+    "session_idle_timeout_s": 30
+  }
+}

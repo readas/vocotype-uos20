@@ -10,7 +10,7 @@ Options:
   --libdir LIBDIR       Library directory (default: lib)
   --libexecdir DIR      Native helper directory (default: PREFIX/libexec)
   --build-dir DIR       Build root
-  --flavor FLAVOR       universal, ibus, or fcitx5
+  --flavor FLAVOR       universal, ibus, fcitx5, or uos
   --package-manager MGR apt, dnf, pacman, or auto
   --skip-module-build   Do not build the Fcitx module
   --require-streaming-bundle  Fail if the native ASR bundle is absent
@@ -73,6 +73,7 @@ FLAVOR=$(vocotype_flavor "$FLAVOR")
 PACKAGE_NAME=$(vocotype_flavor_field "$FLAVOR" package_name)
 INCLUDES_IBUS=$(vocotype_flavor_field "$FLAVOR" includes_ibus)
 INCLUDES_FCITX5=$(vocotype_flavor_field "$FLAVOR" includes_fcitx5)
+INCLUDES_UOS=$(vocotype_flavor_field "$FLAVOR" includes_uos)
 VERSION=$(vocotype_version "$PROJECT_DIR")
 CMAKE_VERSION=$(vocotype_version_field "$VERSION" rpm_version)
 BUILD_DIR=${BUILD_DIR:-"$PROJECT_DIR/build/package-$FLAVOR"}
@@ -102,6 +103,7 @@ cmake -S "$PROJECT_DIR/src/desktop" -B "$DESKTOP_BUILD" \
   -DVOCOTYPE_BUILD_SETTINGS=ON \
   -DVOCOTYPE_BUILD_IBUS="$INCLUDES_IBUS" \
   -DVOCOTYPE_BUILD_RIME="$INCLUDES_IBUS" \
+  -DVOCOTYPE_BUILD_UOS_X11="$INCLUDES_UOS" \
   -DBUILD_TESTING=OFF
 cmake --build "$DESKTOP_BUILD" --parallel "${JOBS:-2}"
 DESTDIR="$DESTDIR" cmake --install "$DESKTOP_BUILD"
@@ -161,6 +163,11 @@ else
   echo "Native ASR bundle missing; development staging is incomplete" >&2
 fi
 
+if [[ "$INCLUDES_UOS" == true ]]; then
+  install -Dm644 "$PROJECT_DIR/resources/uos/io.github.LeonardNJU.VoCoType.UOS.desktop" \
+    "$DESTDIR/etc/xdg/autostart/io.github.LeonardNJU.VoCoType.UOS.desktop"
+fi
+
 if [[ "$INCLUDES_FCITX5" == true ]]; then
   install -Dm755 "$PROJECT_DIR/packaging/common/bin/vocotype-fcitx5-backend" \
     "$DESTDIR$PREFIX/bin/vocotype-fcitx5-backend"
@@ -201,5 +208,7 @@ install -Dm644 "$PROJECT_DIR/web/icon-192.png" \
 install -Dm644 "$PROJECT_DIR/LICENSE" "$DESTDIR$PREFIX/share/licenses/vocotype-linux/LICENSE"
 install -Dm644 "$PROJECT_DIR/README.md" "$DESTDIR$PREFIX/share/doc/vocotype-linux/README.md"
 install -Dm644 "$PROJECT_DIR/CHANGELOG.md" "$DESTDIR$PREFIX/share/doc/vocotype-linux/CHANGELOG.md"
+install -Dm644 "$PROJECT_DIR/docs/THIRD_PARTY_MODELS.md" \
+  "$DESTDIR$PREFIX/share/doc/vocotype-linux/THIRD_PARTY_MODELS.md"
 
 echo "Staged native-only VoCoType $VERSION flavor=$FLAVOR under $DESTDIR"

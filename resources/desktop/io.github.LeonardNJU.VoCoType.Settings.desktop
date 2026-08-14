@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=VoCoType Settings
-Name[zh_CN]=VoCoType 设置
+Name[zh_CN]=VoCoType 语音输入设置
 Comment=Configure voice input, terminology, AI polishing, diagnostics, and feedback
 Comment[zh_CN]=配置语音输入、用户词典、AI 润色、诊断与反馈
-Exec=vocotype-settings
+Exec=/usr/bin/vocotype-settings
 Icon=vocotype
 Terminal=false
-Categories=Settings;HardwareSettings;
+Categories=Settings;Utility;Accessibility;
 Keywords=voice;input;dictation;Fcitx;Rime;ASR;语音;输入法;
 StartupNotify=true

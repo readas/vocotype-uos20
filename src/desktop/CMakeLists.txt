@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(vocotype_desktop LANGUAGES C CXX)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+  # GCC 8 keeps std::filesystem in a separate compatibility library.
+  link_libraries(stdc++fs)
+endif()
 if(NOT DEFINED VOCOTYPE_VERSION)
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION" VOCOTYPE_VERSION)
   string(STRIP "${VOCOTYPE_VERSION}" VOCOTYPE_VERSION)
@@ -8,12 +12,25 @@ endif()
 option(VOCOTYPE_BUILD_SETTINGS "Build the GTK settings center" ON)
 option(VOCOTYPE_BUILD_IBUS "Build the IBus engine" ON)
 option(VOCOTYPE_BUILD_RIME "Enable librime in settings and IBus" ON)
+option(VOCOTYPE_BUILD_UOS_X11 "Build the UOS/X11 voice-input daemon" ON)
 
 include(CTest)
 include(GNUInstallDirs)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
-find_package(nlohmann_json 3.10 REQUIRED)
+find_package(nlohmann_json 3.10 QUIET)
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  # UOS 20 provides nlohmann/json 3.5.0.  Keep the native build deterministic
+  # by preferring the pinned header bundled with this source tree.
+  set(NLOHMANN_JSON_INCLUDE_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party"
+  )
+  add_library(vocotype_nlohmann_json INTERFACE)
+  target_include_directories(vocotype_nlohmann_json INTERFACE
+    ${NLOHMANN_JSON_INCLUDE_DIR}
+  )
+  add_library(nlohmann_json::nlohmann_json ALIAS vocotype_nlohmann_json)
+endif()
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
 pkg_check_modules(PORTAUDIO REQUIRED IMPORTED_TARGET portaudio-2.0)
@@ -22,11 +39,15 @@ if(VOCOTYPE_BUILD_SETTINGS)
   pkg_check_modules(GDKX11 QUIET IMPORTED_TARGET gdk-x11-3.0)
   pkg_check_modules(X11 QUIET IMPORTED_TARGET x11)
 endif()
+if(VOCOTYPE_BUILD_UOS_X11)
+  pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+  pkg_check_modules(XTEST REQUIRED IMPORTED_TARGET xtst)
+endif()
 if(VOCOTYPE_BUILD_SETTINGS OR VOCOTYPE_BUILD_IBUS OR BUILD_TESTING)
   pkg_check_modules(GDK3 REQUIRED IMPORTED_TARGET gdk-3.0)
   add_library(vocotype_desktop_hotkey src/hotkey.cpp)
   target_include_directories(vocotype_desktop_hotkey PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_compile_features(vocotype_desktop_hotkey PUBLIC cxx_std_20)
+  target_compile_features(vocotype_desktop_hotkey PUBLIC cxx_std_17)
   target_compile_options(vocotype_desktop_hotkey PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
   target_link_libraries(vocotype_desktop_hotkey PUBLIC PkgConfig::GDK3)
 endif()
@@ -52,7 +73,7 @@ target_include_directories(vocotype_desktop_common PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
 )
-target_compile_features(vocotype_desktop_common PUBLIC cxx_std_20)
+target_compile_features(vocotype_desktop_common PUBLIC cxx_std_17)
 target_compile_options(vocotype_desktop_common PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 target_link_libraries(vocotype_desktop_common PUBLIC Threads::Threads nlohmann_json::nlohmann_json PkgConfig::PORTAUDIO ${CMAKE_DL_LIBS})
 
@@ -61,7 +82,7 @@ target_include_directories(vocotype_settings_backend PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
 )
-target_compile_features(vocotype_settings_backend PUBLIC cxx_std_20)
+target_compile_features(vocotype_settings_backend PUBLIC cxx_std_17)
 target_compile_definitions(vocotype_settings_backend PRIVATE VOCOTYPE_VERSION="${VOCOTYPE_VERSION}")
 target_compile_options(vocotype_settings_backend PRIVATE
   -Wall -Wextra -Wpedantic -Wconversion -Wshadow
@@ -110,6 +131,23 @@ if(TARGET vocotype-settings)
 endif()
 if(TARGET vocotype-ibus-engine)
   install(TARGETS vocotype-ibus-engine RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+endif()
+if(VOCOTYPE_BUILD_UOS_X11)
+  add_subdirectory(../integrations/uos_x11 ${CMAKE_CURRENT_BINARY_DIR}/uos_x11)
+  configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/uos/vocotype-uos-system.service.in
+    ${CMAKE_CURRENT_BINARY_DIR}/vocotype-uos.service
+    @ONLY)
+  install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/uos/config.json
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/uos/uos.json
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/vocotype/uos)
+  install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/vocotype-uos.service
+    DESTINATION lib/systemd/user)
+  install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/uos/io.github.LeonardNJU.VoCoType.UOS.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 endif()
 
 if(BUILD_TESTING)

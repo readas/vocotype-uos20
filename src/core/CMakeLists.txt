@@ -1,10 +1,28 @@
 cmake_minimum_required(VERSION 3.20)
 project(vocotype_core LANGUAGES CXX)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+    # GCC 8 keeps std::filesystem in a separate compatibility library.
+    link_libraries(stdc++fs)
+endif()
+
 include(CTest)
 find_package(Threads REQUIRED)
 find_package(CURL REQUIRED)
-find_package(nlohmann_json 3.10 REQUIRED)
+find_package(nlohmann_json 3.10 QUIET)
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    # UOS 20 provides nlohmann/json 3.5.0.  It lacks the API used by the
+    # native runtime, so use the pinned source-tree copy instead of silently
+    # selecting an incompatible system header.
+    set(NLOHMANN_JSON_INCLUDE_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party"
+    )
+    add_library(vocotype_nlohmann_json INTERFACE)
+    target_include_directories(vocotype_nlohmann_json INTERFACE
+        ${NLOHMANN_JSON_INCLUDE_DIR}
+    )
+    add_library(nlohmann_json::nlohmann_json ALIAS vocotype_nlohmann_json)
+endif()
 
 add_library(vocotype_core_lib
     ../common/src/terms_yaml.cpp
@@ -26,7 +44,7 @@ target_include_directories(vocotype_core_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
 )
-target_compile_features(vocotype_core_lib PUBLIC cxx_std_20)
+target_compile_features(vocotype_core_lib PUBLIC cxx_std_17)
 target_compile_options(vocotype_core_lib PRIVATE
     -Wall -Wextra -Wpedantic -Wconversion -Wshadow
 )
@@ -43,13 +61,13 @@ target_link_libraries(vocotype-core PRIVATE vocotype_core_lib)
 
 if(BUILD_TESTING)
     add_executable(vocotype-fake-offline-worker tests/fake_offline_worker.cpp)
-    target_compile_features(vocotype-fake-offline-worker PRIVATE cxx_std_20)
+    target_compile_features(vocotype-fake-offline-worker PRIVATE cxx_std_17)
     target_link_libraries(vocotype-fake-offline-worker
         PRIVATE nlohmann_json::nlohmann_json
     )
 
     add_executable(vocotype-fake-streaming-worker tests/fake_streaming_worker.cpp)
-    target_compile_features(vocotype-fake-streaming-worker PRIVATE cxx_std_20)
+    target_compile_features(vocotype-fake-streaming-worker PRIVATE cxx_std_17)
     target_link_libraries(vocotype-fake-streaming-worker
         PRIVATE nlohmann_json::nlohmann_json
     )
@@ -66,7 +84,7 @@ if(BUILD_TESTING)
     add_executable(vocotype-core-single-instance-tests
         tests/core_single_instance_test.cpp
     )
-    target_compile_features(vocotype-core-single-instance-tests PRIVATE cxx_std_20)
+    target_compile_features(vocotype-core-single-instance-tests PRIVATE cxx_std_17)
     target_link_libraries(vocotype-core-single-instance-tests
         PRIVATE nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS}
     )

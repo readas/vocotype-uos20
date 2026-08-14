@@ -11,6 +11,7 @@
 #endif
 
 #include <curl/curl.h>
+#include <gio/gio.h>
 #include <gtk/gtk.h>
 #ifdef VOCOTYPE_HAVE_GDK_X11
 #include <X11/Xlib.h>
@@ -23,6 +24,8 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
+#include <ctime>
 #include <dirent.h>
 #include <filesystem>
 #include <fstream>
@@ -81,6 +84,17 @@ struct SettingsWindow {
   GtkLabel *ibus_install_status = nullptr;
   GtkLabel *fcitx_install_status = nullptr;
   GtkLabel *overview_summary = nullptr;
+  GtkLabel *uos_runtime_status = nullptr;
+  GtkLabel *model_status = nullptr;
+  GtkLabel *model_detail = nullptr;
+  GtkProgressBar *model_progress = nullptr;
+  GtkWidget *model_check_button = nullptr;
+  GtkWidget *model_download_button = nullptr;
+  GtkWidget *model_cancel_button = nullptr;
+  GSubprocess *model_process = nullptr;
+  GDataInputStream *model_stream = nullptr;
+  bool model_last_success = false;
+  bool model_task_download = false;
   GtkRadioButton *ibus_framework_radio = nullptr;
   GtkRadioButton *fcitx_framework_radio = nullptr;
 
@@ -102,6 +116,7 @@ struct SettingsWindow {
   GtkSpinButton *audio_rate = nullptr;
   GtkSpinButton *minimum_recording = nullptr;
   GtkSwitch *streaming_enabled = nullptr;
+  GtkSwitch *live_commit_enabled = nullptr;
   GtkSwitch *normalization_enabled = nullptr;
   GtkSwitch *compact_dates = nullptr;
   GtkSwitch *compact_times = nullptr;
@@ -127,6 +142,9 @@ struct SettingsWindow {
 
   GtkTextView *terms = nullptr;
   GtkLabel *terms_status = nullptr;
+
+  GtkBox *history_list = nullptr;
+  GtkLabel *history_status = nullptr;
 
   GtkSwitch *slm_enabled = nullptr;
   GtkEntry *slm_endpoint = nullptr;
@@ -936,6 +954,29 @@ void save_audio_config(SettingsWindow &window) {
   window.config["audio"] = config["audio"];
 }
 
+std::filesystem::path uos_config_path() {
+  return vocotype::desktop::config_dir() / "uos.json";
+}
+
+bool uos_runtime_installed() {
+  return std::filesystem::is_regular_file(uos_config_path()) &&
+         !vocotype::desktop::find_executable(
+              "vocotype-uos-daemon",
+              {vocotype::desktop::home_path() /
+                   ".local/bin/vocotype-uos-daemon",
+               "/usr/bin/vocotype-uos-daemon"})
+              .empty();
+}
+
+void write_uos_hotkeys(const Json &hotkeys) {
+  Json config = vocotype::desktop::read_json_file(uos_config_path(), true);
+  config["schema_version"] = 1;
+  config["hotkeys"] = {{"transcribe", hotkeys.value("transcribe", "F9")},
+                       {"polish", hotkeys.value("polish", "Shift+F9")},
+                       {"command", hotkeys.value("edit", "Ctrl+F9")}};
+  vocotype::desktop::write_json_file_atomic(uos_config_path(), config);
+}
+
 void save_config(SettingsWindow &window) {
   for (const HotkeySlot slot :
        {HotkeySlot::transcribe, HotkeySlot::polish, HotkeySlot::edit}) {
@@ -951,6 +992,8 @@ void save_config(SettingsWindow &window) {
   window.config["asr"]["native_enabled"] = true;
   window.config["asr_streaming"]["enabled"] =
       gtk_switch_get_active(window.streaming_enabled);
+  window.config["asr_streaming"]["live_commit"] =
+      gtk_switch_get_active(window.live_commit_enabled);
   auto &normalization = window.config["normalization"];
   normalization["enabled"] =
       gtk_switch_get_active(window.normalization_enabled);
@@ -982,8 +1025,9 @@ void save_config(SettingsWindow &window) {
 
   const int style_index =
       gtk_combo_box_get_active(GTK_COMBO_BOX(window.fcitx_panel_style));
+  const bool uos_runtime = uos_runtime_installed();
   window.config["ui"]["lifecycle_framework"] =
-      window.fcitx_framework_radio &&
+      uos_runtime ? "uos" : window.fcitx_framework_radio &&
               gtk_toggle_button_get_active(
                   GTK_TOGGLE_BUTTON(window.fcitx_framework_radio))
           ? "fcitx5"
@@ -997,9 +1041,12 @@ void save_config(SettingsWindow &window) {
   };
   window.config.erase("hotkeys");
   vocotype::desktop::write_shared_config(window.config);
-  vocotype::desktop::write_ibus_hotkeys(runtime_hotkeys);
+  if (uos_runtime)
+    write_uos_hotkeys(runtime_hotkeys);
+  else
+    vocotype::desktop::write_ibus_hotkeys(runtime_hotkeys);
 
-  update_fcitx_config({
+  if (!uos_runtime) update_fcitx_config({
       {"PTTKey", fcitx_hotkey_string(window.transcribe_hotkey)},
       {"PolishKey", fcitx_hotkey_string(window.polish_hotkey)},
       {"EditKey", fcitx_hotkey_string(window.edit_hotkey)},
@@ -1009,7 +1056,7 @@ void save_config(SettingsWindow &window) {
       {"StripTrailingPeriodOnCommit",
        gtk_switch_get_active(window.fcitx_strip_period) ? "True" : "False"},
   });
-  if (selected_framework(window) == "ibus") {
+  if (!uos_runtime && selected_framework(window) == "ibus") {
     const char *active =
         gtk_combo_box_get_active_id(GTK_COMBO_BOX(window.rime_schema));
     update_rime_schema(active && *active ? active : "luna_pinyin");
@@ -1123,6 +1170,14 @@ bool restart_core_for_settings() {
       socket, vocotype::desktop::runtime_config_path(), 45000);
 }
 
+bool restart_uos_daemon_for_settings() {
+  if (!uos_runtime_installed())
+    return true;
+  const Json result =
+      run_command({"systemctl", "--user", "restart", "vocotype-uos.service"});
+  return result.value("success", false);
+}
+
 bool fcitx_module_installed() {
   const auto home = vocotype::desktop::home_path();
   for (const auto &candidate :
@@ -1176,6 +1231,23 @@ std::string selected_framework(const SettingsWindow &window) {
 
 void apply_framework_selection(SettingsWindow &window,
                                const std::string &framework) {
+  const bool uos = framework == "uos" || uos_runtime_installed();
+  if (uos) {
+    if (window.tutorial_title)
+      set_label(window.tutorial_title,
+                "当前教程：UOS / X11（独立后台与全局快捷键）");
+    if (window.rime_resource_row)
+      gtk_widget_set_visible(window.rime_resource_row, FALSE);
+    for (GtkWidget *widget :
+         {window.ibus_advanced_section, window.ibus_advanced_card,
+          window.fcitx_advanced_section, window.fcitx_advanced_card,
+          window.fcitx_panel_section, window.fcitx_panel_card,
+          window.fcitx_output_section, window.fcitx_output_card}) {
+      if (widget)
+        gtk_widget_set_visible(widget, FALSE);
+    }
+    return;
+  }
   const char *name = framework == "ibus" ? "ibus" : "fcitx5";
   if (window.lifecycle_stack)
     gtk_stack_set_visible_child_name(window.lifecycle_stack, name);
@@ -1241,6 +1313,15 @@ void refresh_overview(SettingsWindow &window) {
 
   if (window.install_environment_status)
     set_label(window.install_environment_status, environment.str());
+  if (window.uos_runtime_status) {
+    const bool daemon_ready = uos_runtime_installed();
+    set_label(window.uos_runtime_status,
+              daemon_ready
+                  ? (core_ready
+                         ? "✓ UOS/X11 语音后台与识别 Core 正在运行"
+                         : "✓ UOS/X11 语音后台已安装；识别 Core 将在首次录音时启动")
+                  : "UOS/X11 运行组件不完整，请重新安装 DEB 软件包");
+  }
   if (window.ibus_choice_status)
     set_label(window.ibus_choice_status, ibus_installed
                                              ? "✅ 已为当前用户安装"
@@ -1981,11 +2062,19 @@ Json verify_native_payload() {
 }
 
 std::string native_model_manager() {
+  const auto local = vocotype::desktop::home_path() /
+                     ".local/lib/vocotype-native/bin/vocotype-model-manager";
+  const bool system_package =
+      std::filesystem::is_regular_file("/usr/share/vocotype/.system-package");
+  if (system_package)
+    return vocotype::desktop::find_executable(
+        "vocotype-model-manager",
+        {"/usr/libexec/vocotype-model-manager",
+         "/usr/lib/vocotype/vocotype-model-manager",
+         "/usr/lib64/vocotype/vocotype-model-manager", local});
   return vocotype::desktop::find_executable(
       "vocotype-model-manager",
-      {vocotype::desktop::home_path() /
-           ".local/lib/vocotype-native/bin/vocotype-model-manager",
-       "/usr/libexec/vocotype-model-manager",
+      {local, "/usr/libexec/vocotype-model-manager",
        "/usr/lib/vocotype/vocotype-model-manager",
        "/usr/lib64/vocotype/vocotype-model-manager"});
 }
@@ -1999,12 +2088,162 @@ Json install_integration(const std::string &framework) {
       {"bash", script.string(), "--framework", framework, "--non-interactive"});
 }
 
-Json download_models() {
+void set_model_task_running(SettingsWindow &window, bool running) {
+  if (window.model_check_button)
+    gtk_widget_set_sensitive(window.model_check_button, !running);
+  if (window.model_download_button)
+    gtk_widget_set_sensitive(window.model_download_button, !running);
+  if (window.model_cancel_button)
+    gtk_widget_set_visible(window.model_cancel_button, running);
+  if (window.model_progress) {
+    if (running)
+      gtk_progress_bar_pulse(window.model_progress);
+    gtk_widget_set_visible(GTK_WIDGET(window.model_progress), running);
+  }
+}
+
+void finish_model_task(SettingsWindow &window, bool process_success,
+                       const std::string &error = {}) {
+  set_model_task_running(window, false);
+  if (!window.model_last_success && !process_success && !error.empty())
+    set_label(window.model_status, "模型任务失败：" + error);
+  if (window.model_stream) {
+    g_object_unref(window.model_stream);
+    window.model_stream = nullptr;
+  }
+  if (window.model_process) {
+    g_object_unref(window.model_process);
+    window.model_process = nullptr;
+  }
+  if (process_success && window.model_last_success &&
+      window.model_task_download && uos_runtime_installed())
+    (void)restart_uos_daemon_for_settings();
+  window.model_task_download = false;
+}
+
+void wait_for_model_task(SettingsWindow &window) {
+  if (!window.model_process)
+    return;
+  g_subprocess_wait_check_async(
+      window.model_process, nullptr,
+      +[](GObject *source, GAsyncResult *result, gpointer data) {
+        auto *self = static_cast<SettingsWindow *>(data);
+        GError *error = nullptr;
+        const bool success = g_subprocess_wait_check_finish(
+            G_SUBPROCESS(source), result, &error);
+        const std::string message = error ? error->message : "";
+        if (error)
+          g_error_free(error);
+        finish_model_task(*self, success, message);
+      },
+      &window);
+}
+
+void read_model_event(SettingsWindow &window) {
+  if (!window.model_stream)
+    return;
+  g_data_input_stream_read_line_async(
+      window.model_stream, G_PRIORITY_DEFAULT, nullptr,
+      +[](GObject *source, GAsyncResult *result, gpointer data) {
+        auto *self = static_cast<SettingsWindow *>(data);
+        gsize length = 0;
+        GError *error = nullptr;
+        gchar *line = g_data_input_stream_read_line_finish(
+            G_DATA_INPUT_STREAM(source), result, &length, &error);
+        if (!line) {
+          const std::string message = error ? error->message : "";
+          if (error)
+            g_error_free(error);
+          if (!message.empty())
+            set_label(self->model_status, "读取模型状态失败：" + message);
+          wait_for_model_task(*self);
+          return;
+        }
+        try {
+          const Json event = Json::parse(std::string(line, length));
+          const std::string type = event.value("type", "");
+          if (type == "progress") {
+            const double current = event.value("downloaded", 0.0);
+            const double total = event.value("total", 0.0);
+            const std::string file = event.value("file", "模型文件");
+            set_label(self->model_status, "正在下载：" + file);
+            if (self->model_progress) {
+              if (total > 0.0)
+                gtk_progress_bar_set_fraction(self->model_progress,
+                                              std::min(1.0, current / total));
+              else
+                gtk_progress_bar_pulse(self->model_progress);
+            }
+          } else if (type == "check_progress") {
+            const int index = event.value("index", 0);
+            const int total = event.value("total", 1);
+            set_label(self->model_status,
+                      "正在校验模型 " + std::to_string(index) + "/" +
+                          std::to_string(total));
+            if (self->model_progress && total > 0)
+              gtk_progress_bar_set_fraction(
+                  self->model_progress,
+                  static_cast<double>(index) / static_cast<double>(total));
+          } else if (event.contains("checked")) {
+            const int checked = event.value("checked", 0);
+            const int missing = event.value("missing", 0);
+            self->model_last_success = event.value("success", false);
+            set_label(self->model_status,
+                      missing == 0
+                          ? "✓ 离线识别模型完整，可直接使用"
+                          : "缺少或损坏 " + std::to_string(missing) +
+                                " 个模型文件，请点击下载 / 修复");
+            set_label(self->model_detail,
+                      "已校验 " + std::to_string(checked) +
+                          " 个文件 · 存储位置：" + event.value("cache", ""));
+          } else if (event.contains("error")) {
+            set_label(self->model_status,
+                      "模型任务失败：" + event.value("error", "unknown"));
+          }
+        } catch (const std::exception &) {
+          set_label(self->model_detail, std::string(line, length));
+        }
+        g_free(line);
+        read_model_event(*self);
+      },
+      &window);
+}
+
+void start_model_task(SettingsWindow &window, bool download,
+                      bool quick_check = false) {
+  if (window.model_process)
+    return;
   const std::string manager = native_model_manager();
-  if (manager.empty())
-    return {{"success", false},
-            {"error", "native model manager was not found"}};
-  return run_command({manager, "--download", "--all"});
+  if (manager.empty()) {
+    set_label(window.model_status, "未找到模型管理器，请重新安装 VoCoType");
+    return;
+  }
+  GError *error = nullptr;
+  window.model_process = g_subprocess_new(
+      static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                    G_SUBPROCESS_FLAGS_STDERR_MERGE),
+      &error, manager.c_str(),
+      download ? "--download" : (quick_check ? "--quick-check" : "--check"),
+      "--all",
+      nullptr);
+  if (!window.model_process) {
+    set_label(window.model_status,
+              "无法启动模型管理器：" +
+                  std::string(error ? error->message : "unknown"));
+    if (error)
+      g_error_free(error);
+    return;
+  }
+  window.model_last_success = false;
+  window.model_task_download = download;
+  set_model_task_running(window, true);
+  set_label(window.model_status,
+            download ? "正在准备离线模型，可随时取消并稍后续传…"
+                     : (quick_check ? "正在读取本机模型状态…"
+                                    : "正在执行完整 SHA-256 校验…"));
+  GInputStream *output = g_subprocess_get_stdout_pipe(window.model_process);
+  window.model_stream = g_data_input_stream_new(output);
+  read_model_event(window);
 }
 
 std::string file_text(const std::filesystem::path &path) {
@@ -2052,6 +2291,13 @@ void populate_from_config(SettingsWindow &window) {
       ibus_config.contains("hotkeys") && ibus_config["hotkeys"].is_object()
           ? ibus_config["hotkeys"]
           : Json::object();
+  const Json uos_config =
+      vocotype::desktop::read_json_file(uos_config_path(), true);
+  const Json uos_hotkeys =
+      uos_config.contains("hotkeys") && uos_config["hotkeys"].is_object()
+          ? uos_config["hotkeys"]
+          : Json::object();
+  const bool has_uos_runtime = uos_runtime_installed();
   const bool has_fcitx_config =
       std::filesystem::is_regular_file(fcitx_config_path());
 
@@ -2059,7 +2305,11 @@ void populate_from_config(SettingsWindow &window) {
                                const char *fallback,
                                const Hotkey &default_hotkey) {
     const std::string value =
-        framework == "fcitx5" && has_fcitx_config
+        has_uos_runtime
+            ? uos_hotkeys.value(
+                  std::string(ibus_key) == "edit" ? "command" : ibus_key,
+                  fallback)
+        : framework == "fcitx5" && has_fcitx_config
             ? config_value(fcitx_config_path(), fcitx_key, fallback)
             : ibus_hotkeys.value(ibus_key, fallback);
     return vocotype::desktop::parse_hotkey(value, default_hotkey);
@@ -2090,6 +2340,10 @@ void populate_from_config(SettingsWindow &window) {
     window.edit_hotkey = default_edit;
     set_hotkey_status(window, "检测到无效或重复的快捷键配置，已恢复默认值",
                       "status-warn");
+  } else if (has_uos_runtime) {
+    set_hotkey_status(
+        window,
+        "✓ 已从 UOS/X11 daemon 配置加载快捷键；保存后自动重启后台");
   } else if (framework == "fcitx5") {
     const std::vector<std::pair<std::string, std::string>> desired{
         {"PTTKey", fcitx_hotkey_string(window.transcribe_hotkey)},
@@ -2126,6 +2380,9 @@ void populate_from_config(SettingsWindow &window) {
   gtk_switch_set_active(
       window.streaming_enabled,
       json_bool(window.config["asr_streaming"], "enabled", true));
+  gtk_switch_set_active(
+      window.live_commit_enabled,
+      json_bool(window.config["asr_streaming"], "live_commit", true));
   const auto &normalization = window.config["normalization"];
   gtk_switch_set_active(window.normalization_enabled,
                         json_bool(normalization, "enabled", true));
@@ -2421,12 +2678,92 @@ GtkWidget *build_overview(SettingsWindow &window) {
                      FALSE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(page.content), install_card, FALSE, FALSE, 0);
 
+  if (uos_runtime_installed()) {
+    gtk_widget_set_no_show_all(install_card, TRUE);
+    gtk_widget_set_visible(install_card, FALSE);
+    GtkWidget *uos_card = sui::make_card();
+    GtkWidget *uos_actions = sui::make_button_row();
+    GtkWidget *restart_uos = gtk_button_new_with_label("重启语音后台");
+    GtkWidget *open_general = gtk_button_new_with_label("配置快捷键与麦克风");
+    sui::set_button_suggested(open_general);
+    gtk_box_pack_start(GTK_BOX(uos_actions), open_general, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(uos_actions), restart_uos, FALSE, FALSE, 0);
+    window.uos_runtime_status = GTK_LABEL(sui::make_status_label(
+        "正在检查 UOS/X11 语音后台…"));
+    GtkWidget *uos_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_box_pack_start(GTK_BOX(uos_panel),
+                       GTK_WIDGET(window.uos_runtime_status), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(uos_panel), uos_actions, FALSE, FALSE, 0);
+    gtk_box_pack_start(
+        GTK_BOX(uos_card),
+        sui::make_row(
+            "UOS / X11 运行状态",
+            "通过全局快捷键工作，不依赖切换输入法；按住 F9 录音，松开后自动上屏。",
+            uos_panel),
+        FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(page.content), uos_card, FALSE, FALSE, 0);
+    g_signal_connect_swapped(
+        open_general, "clicked",
+        G_CALLBACK(+[](SettingsWindow *self) {
+          gtk_stack_set_visible_child_name(self->stack, "general");
+        }),
+        &window);
+    g_signal_connect_swapped(
+        restart_uos, "clicked",
+        G_CALLBACK(+[](SettingsWindow *self) {
+          set_label(self->uos_runtime_status, "正在重启语音后台…");
+          run_async(
+              [] {
+                const bool success = restart_uos_daemon_for_settings();
+                return Json{{"success", success},
+                            {"error", success ? "" : "systemd 用户服务重启失败"}};
+              },
+              [self](Json result) {
+                refresh_overview(*self);
+                if (!result.value("success", false))
+                  set_label(self->uos_runtime_status,
+                            "后台重启失败：" +
+                                result.value("error", "unknown"));
+              });
+        }),
+        &window);
+  }
+
   GtkWidget *resource_card = sui::make_card();
-  GtkWidget *models = gtk_button_new_with_label("校验并下载模型");
+  GtkWidget *model_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  GtkWidget *model_actions = sui::make_button_row();
+  window.model_check_button = gtk_button_new_with_label("校验模型");
+  window.model_download_button = gtk_button_new_with_label("下载 / 修复");
+  window.model_cancel_button = gtk_button_new_with_label("取消");
+  gtk_widget_set_no_show_all(window.model_cancel_button, TRUE);
+  gtk_widget_set_visible(window.model_cancel_button, FALSE);
+  gtk_box_pack_start(GTK_BOX(model_actions), window.model_check_button, FALSE,
+                     FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(model_actions), window.model_download_button,
+                     FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(model_actions), window.model_cancel_button, FALSE,
+                     FALSE, 0);
+  window.model_progress = GTK_PROGRESS_BAR(gtk_progress_bar_new());
+  gtk_progress_bar_set_show_text(window.model_progress, FALSE);
+  gtk_widget_set_no_show_all(GTK_WIDGET(window.model_progress), TRUE);
+  gtk_widget_set_visible(GTK_WIDGET(window.model_progress), FALSE);
+  window.model_status = GTK_LABEL(
+      sui::make_status_label("尚未校验；首次使用前需要准备离线识别模型"));
+  window.model_detail = GTK_LABEL(sui::make_status_label(
+      "模型由 ModelScope 官方仓库下载，逐文件 SHA-256 校验，保存在当前用户缓存中。"));
+  gtk_label_set_line_wrap(window.model_detail, TRUE);
+  gtk_box_pack_start(GTK_BOX(model_panel), model_actions, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(model_panel), GTK_WIDGET(window.model_progress),
+                     FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(model_panel), GTK_WIDGET(window.model_status),
+                     FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(model_panel), GTK_WIDGET(window.model_detail),
+                     FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(resource_card),
-                     sui::make_row("ASR 模型",
-                                   "由原生模型管理器校验并下载识别所需模型。",
-                                   models),
+                     sui::make_row(
+                         "离线语音识别模型",
+                         "首次安装后在这里完成下载；支持断点续传、完整性校验和损坏修复。模型不打进 DEB，便于升级和控制安装包体积。",
+                         model_panel),
                      FALSE, FALSE, 0);
   GtkWidget *rime = gtk_button_new_with_label("初始化 IBus 内置 Rime");
   window.rime_resource_row =
@@ -2476,16 +2813,21 @@ GtkWidget *build_overview(SettingsWindow &window) {
   g_signal_connect(window.fcitx_framework_radio, "toggled",
                    G_CALLBACK(framework_toggled), &window);
   g_signal_connect_swapped(
-      models, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
-        set_label(self->overview_status, "正在校验并下载原生 ASR 模型…");
-        run_async([] { return download_models(); },
-                  [self](Json result) {
-                    refresh_overview(*self);
-                    if (!result.value("success", false))
-                      set_label(self->overview_status,
-                                "模型准备失败：\n" +
-                                    result.value("error", "unknown"));
-                  });
+      window.model_check_button, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) { start_model_task(*self, false); }),
+      &window);
+  g_signal_connect_swapped(
+      window.model_download_button, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) { start_model_task(*self, true); }),
+      &window);
+  g_signal_connect_swapped(
+      window.model_cancel_button, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        if (self->model_process) {
+          set_label(self->model_status,
+                    "正在取消；已下载的临时文件会保留以便下次续传…");
+          g_subprocess_force_exit(self->model_process);
+        }
       }),
       &window);
   g_signal_connect_swapped(
@@ -2539,7 +2881,7 @@ GtkWidget *build_recognition(SettingsWindow &window) {
       GTK_BOX(page.content),
       sui::make_section_heading(
           "麦克风与采样率",
-          "这组设置同时供语音快捷键、IBus、Fcitx 5 与 Playground 使用。"),
+          "这组设置同时供 UOS/X11 后台、IBus、Fcitx 5 与 Playground 使用。"),
       FALSE, FALSE, 0);
   GtkWidget *audio_card = sui::make_card();
   window.audio_device = GTK_COMBO_BOX_TEXT(gtk_combo_box_text_new());
@@ -2586,7 +2928,7 @@ GtkWidget *build_recognition(SettingsWindow &window) {
       GTK_BOX(page.content),
       sui::make_section_heading(
           "语音快捷键",
-          "点击右侧按钮后直接按键录制。设置同时用于 Fcitx 5 与 IBus；检测到"
+          "点击右侧按钮后直接按键录制。设置同时用于 UOS/X11、Fcitx 5 与 IBus；检测到"
           "普通输入键、重复项或已知系统冲突时不会接受。"),
       FALSE, FALSE, 0);
   GtkWidget *hotkey_card = sui::make_card();
@@ -2615,8 +2957,8 @@ GtkWidget *build_recognition(SettingsWindow &window) {
       FALSE, FALSE, 0);
   gtk_box_pack_start(
       GTK_BOX(hotkey_card),
-      sui::make_row("语音编辑",
-                    "按住说编辑指令；要求当前输入框提供 surrounding text。",
+      sui::make_row("安全命令 / 语音编辑",
+                    "UOS/X11 下执行回车、Tab、退格、取消等白名单命令；输入法框架模式可使用上下文编辑。",
                     GTK_WIDGET(window.edit_hotkey_button)),
       FALSE, FALSE, 0);
   window.hotkey_status =
@@ -2691,18 +3033,26 @@ GtkWidget *build_recognition(SettingsWindow &window) {
 
   gtk_box_pack_start(
       GTK_BOX(page.content),
-      sui::make_section_heading("实时识别预览（2-pass）",
-                                "在线模型只负责录音期间的第二行预览；松键后仍由"
-                                "高精度离线模型给出最终结果。"),
+      sui::make_section_heading("实时识别与流式上屏（2-pass）",
+                                "在线模型在录音期间持续识别；高精度离线模型在松键后"
+                                "补齐最终结果。"),
       FALSE, FALSE, 0);
   GtkWidget *streaming_card = sui::make_card();
   window.streaming_enabled = GTK_SWITCH(sui::make_switch());
+  window.live_commit_enabled = GTK_SWITCH(sui::make_switch());
   gtk_box_pack_start(GTK_BOX(streaming_card),
                      sui::make_row("启用实时识别预览",
                                    "首次使用会按需下载官方在线模型；native "
                                    "worker 空闲后自动退出并释放内存。",
                                    GTK_WIDGET(window.streaming_enabled)),
                      FALSE, FALSE, 0);
+  gtk_box_pack_start(
+      GTK_BOX(streaming_card),
+      sui::make_row(
+          "识别内容实时上屏",
+          "普通 F9 模式会把连续稳定的识别片段边说边输入；AI 润色和安全命令仍在松键后一次提交。",
+          GTK_WIDGET(window.live_commit_enabled)),
+      FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(page.content), streaming_card, FALSE, FALSE, 0);
 
   gtk_box_pack_start(GTK_BOX(page.content),
@@ -2853,6 +3203,130 @@ GtkWidget *build_recognition(SettingsWindow &window) {
                            &window);
   g_signal_connect_swapped(window.itn_preview_input, "activate",
                            G_CALLBACK(preview), &window);
+  return page.scroller;
+}
+
+std::filesystem::path recognition_history_path() {
+  return vocotype::desktop::config_dir() / "history.jsonl";
+}
+
+std::vector<Json> read_recognition_history() {
+  std::vector<Json> entries;
+  std::ifstream input(recognition_history_path());
+  std::string line;
+  while (std::getline(input, line)) {
+    try {
+      Json entry = Json::parse(line);
+      if (entry.is_object() && entry.value("text", "").size() > 0)
+        entries.push_back(std::move(entry));
+    } catch (const std::exception &) {
+    }
+  }
+  std::reverse(entries.begin(), entries.end());
+  if (entries.size() > 200) entries.resize(200);
+  return entries;
+}
+
+std::string history_time_label(std::int64_t timestamp) {
+  const std::time_t value = static_cast<std::time_t>(timestamp);
+  std::tm local{};
+  localtime_r(&value, &local);
+  std::ostringstream output;
+  output << std::put_time(&local, "%m-%d %H:%M");
+  return output.str();
+}
+
+void refresh_history(SettingsWindow &window) {
+  if (!window.history_list) return;
+  GList *children = gtk_container_get_children(GTK_CONTAINER(window.history_list));
+  for (GList *item = children; item; item = item->next)
+    gtk_widget_destroy(GTK_WIDGET(item->data));
+  g_list_free(children);
+
+  const auto entries = read_recognition_history();
+  if (entries.empty()) {
+    GtkWidget *empty = sui::make_status_label("还没有识别记录。使用 F9 完成一次语音输入后会自动保存在这里。");
+    gtk_widget_set_margin_top(empty, 28);
+    gtk_widget_set_margin_bottom(empty, 28);
+    gtk_box_pack_start(window.history_list, empty, FALSE, FALSE, 0);
+    set_label(window.history_status, "0 条记录");
+    gtk_widget_show_all(GTK_WIDGET(window.history_list));
+    return;
+  }
+
+  for (const Json &entry : entries) {
+    const std::string text = entry.value("text", "");
+    const std::string mode = entry.value("mode", "transcribe");
+    const std::string mode_label = mode == "polish" ? "AI 润色" : mode == "command" ? "语音命令" : "语音输入";
+    const std::string meta = history_time_label(entry.value("created_at", static_cast<std::int64_t>(0))) + "  ·  " + mode_label;
+    GtkWidget *card = sui::make_card();
+    GtkWidget *item_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    sui::add_class(item_row, "card-row");
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget *meta_label = gtk_label_new(meta.c_str());
+    gtk_label_set_xalign(GTK_LABEL(meta_label), 0.0F);
+    sui::add_class(meta_label, "caption");
+    GtkWidget *text_label = gtk_label_new(text.c_str());
+    gtk_label_set_xalign(GTK_LABEL(text_label), 0.0F);
+    gtk_label_set_line_wrap(GTK_LABEL(text_label), TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(text_label), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_selectable(GTK_LABEL(text_label), TRUE);
+    gtk_widget_set_hexpand(text_label, TRUE);
+    gtk_box_pack_start(GTK_BOX(content), meta_label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), text_label, FALSE, FALSE, 0);
+    GtkWidget *copy = gtk_button_new_with_label("复制");
+    gtk_widget_set_tooltip_text(copy, "复制这条识别结果");
+    gtk_widget_set_size_request(copy, 82, -1);
+    gtk_widget_set_valign(copy, GTK_ALIGN_CENTER);
+    auto *copy_text = new std::string(text);
+    g_signal_connect_data(
+        copy, "clicked",
+        G_CALLBACK(+[](GtkButton *, gpointer data) {
+          const auto *value = static_cast<std::string *>(data);
+          gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), value->c_str(), -1);
+        }),
+        copy_text,
+        +[](gpointer data, GClosure *) { delete static_cast<std::string *>(data); },
+        static_cast<GConnectFlags>(0));
+    gtk_box_pack_start(GTK_BOX(item_row), content, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(item_row), copy, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(card), item_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(window.history_list, card, FALSE, FALSE, 0);
+  }
+  set_label(window.history_status, std::to_string(entries.size()) + " 条记录（最新在前）");
+  gtk_widget_show_all(GTK_WIDGET(window.history_list));
+}
+
+GtkWidget *build_history(SettingsWindow &window) {
+  const auto page = sui::make_page(
+      "识别历史",
+      "最终识别结果仅保存在本机，可随时选择文字或一键复制。");
+  GtkWidget *toolbar = sui::make_button_row();
+  GtkWidget *refresh = gtk_button_new_with_label("刷新");
+  GtkWidget *clear = gtk_button_new_with_label("清空历史");
+  window.history_status = GTK_LABEL(sui::make_status_label(""));
+  gtk_box_pack_start(GTK_BOX(toolbar), refresh, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(toolbar), clear, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(toolbar), GTK_WIDGET(window.history_status), TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(page.content), toolbar, FALSE, FALSE, 0);
+  window.history_list = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 10));
+  gtk_box_pack_start(GTK_BOX(page.content), GTK_WIDGET(window.history_list), FALSE, FALSE, 0);
+  g_signal_connect_swapped(refresh, "clicked", G_CALLBACK(+[](SettingsWindow *self) { refresh_history(*self); }), &window);
+  g_signal_connect_swapped(clear, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
+    GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(self->window), GTK_DIALOG_MODAL,
+                                               GTK_MESSAGE_WARNING, GTK_BUTTONS_CANCEL,
+                                               "确定清空所有识别历史？");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "此操作无法撤销，但不会影响语音识别模型和设置。");
+    gtk_dialog_add_button(GTK_DIALOG(dialog), "清空", GTK_RESPONSE_ACCEPT);
+    const gint response = gtk_dialog_run(GTK_DIALOG(dialog));
+    gtk_widget_destroy(dialog);
+    if (response == GTK_RESPONSE_ACCEPT) {
+      std::error_code error;
+      std::filesystem::remove(recognition_history_path(), error);
+      refresh_history(*self);
+    }
+  }), &window);
+  refresh_history(window);
   return page.scroller;
 }
 
@@ -4095,6 +4569,7 @@ void activate(GtkApplication *application, gpointer user_data) {
 
   GtkWidget *overview = build_overview(*window);
   GtkWidget *general = build_recognition(*window);
+  GtkWidget *history = build_history(*window);
   GtkWidget *terms = build_terms(*window);
   GtkWidget *slm = build_slm(*window);
   GtkWidget *playground = build_playground(*window);
@@ -4104,6 +4579,7 @@ void activate(GtkApplication *application, gpointer user_data) {
 
   gtk_stack_add_titled(window->stack, overview, "overview", "概览与安装");
   gtk_stack_add_titled(window->stack, general, "general", "通用设置");
+  gtk_stack_add_titled(window->stack, history, "history", "识别历史");
   gtk_stack_add_titled(window->stack, playground, "playground", "Playground");
   gtk_stack_add_titled(window->stack, terms, "terms", "用户词典");
   gtk_stack_add_titled(window->stack, slm, "slm", "AI 功能");
@@ -4125,17 +4601,29 @@ void activate(GtkApplication *application, gpointer user_data) {
                          *static_cast<SettingsWindow *>(data));
                    }),
                    window);
-  gtk_stack_set_visible_child_name(window->stack, "overview");
+  const char *requested_page = std::getenv("VOCOTYPE_SETTINGS_PAGE");
+  const std::set<std::string> available_pages{
+      "overview", "general", "history", "playground", "terms",
+      "slm", "doctor", "tutorial", "feedback"};
+  gtk_stack_set_visible_child_name(
+      window->stack,
+      requested_page && available_pages.count(requested_page)
+          ? requested_page
+          : "overview");
 
   g_signal_connect_swapped(
       save, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
         try {
           save_config(*self);
           const bool ready = restart_core_for_settings();
+          const bool uos_ready = restart_uos_daemon_for_settings();
           show_settings_message(
               *self, GTK_MESSAGE_INFO, "设置已保存",
-              ready ? "通用设置、AI 配置和当前输入法框架选项已应用。"
-                    : "配置已写入；Core 将在下一次语音输入时按需启动。");
+              ready && uos_ready
+                  ? (uos_runtime_installed()
+                         ? "通用设置、AI 配置与 UOS/X11 快捷键已应用，后台已重启。"
+                         : "通用设置、AI 配置和当前输入法框架选项已应用。")
+                  : "配置已写入；后台将在下一次语音输入时按需恢复。重启失败时可到“诊断”页查看详情。");
         } catch (const std::exception &error) {
           show_settings_message(*self, GTK_MESSAGE_ERROR, "保存设置失败",
                                 error.what());
@@ -4149,12 +4637,26 @@ void activate(GtkApplication *application, gpointer user_data) {
                          gtk_stack_get_visible_child_name(self->stack);
                      if (name && std::string(name) == "overview")
                        refresh_overview(*self);
+                     else if (name && std::string(name) == "history")
+                       refresh_history(*self);
                    }),
                    window);
 
   gtk_widget_show_all(window->window);
-  apply_framework_selection(*window, selected_framework(*window));
-  if (const char *probe = std::getenv("VOCOTYPE_SETTINGS_UI_PROBE");
+  if (requested_page && available_pages.count(requested_page))
+    gtk_stack_set_visible_child_name(window->stack, requested_page);
+  apply_framework_selection(
+      *window, uos_runtime_installed() ? "uos" : selected_framework(*window));
+  const char *ui_probe = std::getenv("VOCOTYPE_SETTINGS_UI_PROBE");
+  if (!ui_probe || !*ui_probe) {
+    g_idle_add(
+        +[](gpointer data) -> gboolean {
+          start_model_task(*static_cast<SettingsWindow *>(data), false, true);
+          return G_SOURCE_REMOVE;
+        },
+        window);
+  }
+  if (const char *probe = ui_probe;
       probe && *probe) {
     const std::string framework =
         std::string(probe) == "ibus" ? "ibus" : "fcitx5";

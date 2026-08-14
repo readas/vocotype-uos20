@@ -48,10 +48,16 @@ fi
 
 if [[ ! -f "$FUNASR_SOURCE_DIR/runtime/onnxruntime/CMakeLists.txt" ]]; then
     rm -rf "$FUNASR_SOURCE_DIR"
-    git clone --filter=blob:none --no-checkout "$FUNASR_REPOSITORY" "$FUNASR_SOURCE_DIR"
-    git -C "$FUNASR_SOURCE_DIR" sparse-checkout init --cone
-    git -C "$FUNASR_SOURCE_DIR" sparse-checkout set runtime/onnxruntime
-    git -C "$FUNASR_SOURCE_DIR" checkout "$FUNASR_COMMIT"
+    if git sparse-checkout -h >/dev/null 2>&1; then
+        git clone --filter=blob:none --no-checkout "$FUNASR_REPOSITORY" "$FUNASR_SOURCE_DIR"
+        git -C "$FUNASR_SOURCE_DIR" sparse-checkout init --cone
+        git -C "$FUNASR_SOURCE_DIR" sparse-checkout set runtime/onnxruntime
+        git -C "$FUNASR_SOURCE_DIR" checkout "$FUNASR_COMMIT"
+    else
+        echo "Git does not support sparse-checkout; using a pinned full clone." >&2
+        git clone "$FUNASR_REPOSITORY" "$FUNASR_SOURCE_DIR"
+        git -C "$FUNASR_SOURCE_DIR" checkout --detach "$FUNASR_COMMIT"
+    fi
 fi
 
 if [[ -z "$ONNXRUNTIME_DIR" ]]; then

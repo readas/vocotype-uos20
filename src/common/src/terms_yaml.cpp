@@ -257,7 +257,7 @@ TermsDocument parse_terms_yaml(std::istream &input) {
     }
 
     if (section == Section::terms) {
-      if (indent == 2 && content.starts_with("- ")) {
+      if (indent == 2 && content.compare(0, 2, "- ") == 0) {
         const auto [key, value] = parse_mapping_entry(content.substr(2));
         if (key != "canonical") {
           throw std::runtime_error("term entry must start with canonical");
@@ -276,7 +276,7 @@ TermsDocument parse_terms_yaml(std::istream &input) {
       if (current == nullptr) {
         throw std::runtime_error("term field has no canonical entry");
       }
-      if (indent >= 6 && content.starts_with("- ")) {
+      if (indent >= 6 && content.compare(0, 2, "- ") == 0) {
         append_pending(document, current, pending,
                        parse_sequence_item(content));
         continue;
@@ -334,7 +334,7 @@ TermsDocument parse_terms_yaml(std::istream &input) {
         }
         continue;
       }
-      if (indent >= 4 && content.starts_with("- ")) {
+      if (indent >= 4 && content.compare(0, 2, "- ") == 0) {
         append_pending(document, current, pending,
                        parse_sequence_item(content));
         continue;

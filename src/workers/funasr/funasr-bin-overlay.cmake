@@ -13,6 +13,10 @@ function(vocotype_add_worker target source)
         set(_vocotype_worker_rpath "@loader_path;@loader_path/../lib")
     endif()
     target_link_libraries(${target} PRIVATE funasr)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+       CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+        target_link_libraries(${target} PRIVATE stdc++fs)
+    endif()
     set_target_properties(${target} PROPERTIES
         BUILD_RPATH "${_vocotype_worker_rpath}"
         INSTALL_RPATH "${_vocotype_worker_rpath}"

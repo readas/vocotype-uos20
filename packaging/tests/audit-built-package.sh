@@ -117,4 +117,13 @@ case "$expected_flavor" in
     ;;
 esac
 
+if [[ "$expected_flavor" == uos ]]; then
+  test -x "$work/root/usr/bin/vocotype-uos-daemon"
+  test -f "$work/root/usr/share/vocotype/uos/config.json"
+  test -f "$work/root/usr/share/vocotype/uos/uos.json"
+  test -f "$work/root/usr/lib/systemd/user/vocotype-uos.service"
+  test -f "$work/root/etc/xdg/autostart/io.github.LeonardNJU.VoCoType.UOS.desktop"
+  test -f "$work/root/usr/share/doc/vocotype-linux/THIRD_PARTY_MODELS.md"
+fi
+
 echo "BUILT_PACKAGE_AUDIT_OK $(basename "$package") flavor=$expected_flavor manager=$expected_manager"

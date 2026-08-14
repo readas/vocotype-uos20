@@ -5,6 +5,7 @@
 #include "vocotype/desktop/wav.hpp"
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <csignal>
 #include <cstdint>
@@ -270,12 +271,52 @@ int main(int argc, char **argv) {
     std::atomic_bool first_audio_block{false};
     std::thread capture_thread([&] {
       try {
+        double smoothed_level = 0.0;
+        auto last_level_emit = std::chrono::steady_clock::time_point{};
         capture.run(stop, [&](const std::vector<std::int16_t> &block) {
           if (!first_audio_block.exchange(true))
             emit({{"type", "recording"},
                   {"device_id", device.id},
                   {"device_name", device.name},
                   {"sample_rate", sample_rate}});
+          long double square_sum = 0.0L;
+          for (const std::int16_t sample : block) {
+            const long double value =
+                static_cast<long double>(sample) / 32768.0L;
+            square_sum += value * value;
+          }
+          const double rms = block.empty()
+                                 ? 0.0
+                                 : std::sqrt(static_cast<double>(
+                                       square_sum / static_cast<long double>(
+                                                        block.size())));
+          const double decibels =
+              20.0 * std::log10(std::max(rms, 0.000001));
+          const double normalized = std::max(
+              0.0, std::min(1.0, (decibels + 60.0) / 60.0));
+          smoothed_level = smoothed_level * 0.68 +
+                           std::pow(normalized, 0.72) * 0.32;
+          const auto now = std::chrono::steady_clock::now();
+          if (now - last_level_emit >= std::chrono::milliseconds(40)) {
+            emit({{"type", "level"}, {"value", smoothed_level}});
+            Json waveform = Json::array();
+            constexpr std::size_t kWaveformBins = 2;
+            for (std::size_t bin = 0; bin < kWaveformBins; ++bin) {
+              const std::size_t begin = block.size() * bin / kWaveformBins;
+              const std::size_t end = block.size() * (bin + 1) / kWaveformBins;
+              long double bin_square_sum = 0.0L;
+              for (std::size_t index = begin; index < end; ++index) {
+                const long double value = static_cast<long double>(block[index]) / 32768.0L;
+                bin_square_sum += value * value;
+              }
+              const double bin_rms = end <= begin ? 0.0 : std::sqrt(static_cast<double>(bin_square_sum / static_cast<long double>(end - begin)));
+              const double bin_db = 20.0 * std::log10(std::max(bin_rms, 0.000001));
+              const double bin_normalized = std::max(0.0, std::min(1.0, (bin_db + 60.0) / 60.0));
+              waveform.push_back(std::pow(bin_normalized, 0.78));
+            }
+            emit({{"type", "waveform"}, {"values", std::move(waveform)}});
+            last_level_emit = now;
+          }
           {
             std::lock_guard lock(samples_mutex);
             samples.insert(samples.end(), block.begin(), block.end());
@@ -347,12 +388,18 @@ int main(int argc, char **argv) {
       throw std::runtime_error("recording produced no audio samples");
     }
 
+    const std::size_t captured_frames = finished.size();
+    // A short silent tail prevents endpoint-sensitive VAD/model pipelines from
+    // dropping the final syllable without altering the captured speech.
+    finished.resize(finished.size() +
+                        static_cast<std::size_t>(sample_rate) * 300U / 1000U,
+                    0);
     const auto path = create_secure_wav_path();
     write_pcm16_wav(path, finished, sample_rate);
     emit({{"type", "audio"},
           {"path", path.string()},
           {"sample_rate", sample_rate},
-          {"frames", finished.size()},
+          {"frames", captured_frames},
           {"device_id", device.id},
           {"device_name", device.name}});
 

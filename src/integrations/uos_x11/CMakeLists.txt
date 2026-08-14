@@ -1,0 +1,5 @@
+add_executable(vocotype-uos-daemon src/main.cpp)
+target_compile_features(vocotype-uos-daemon PRIVATE cxx_std_17)
+target_compile_options(vocotype-uos-daemon PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+target_link_libraries(vocotype-uos-daemon PRIVATE vocotype_desktop_common vocotype_desktop_hotkey PkgConfig::GTK3 PkgConfig::X11 PkgConfig::XTEST)
+install(TARGETS vocotype-uos-daemon RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

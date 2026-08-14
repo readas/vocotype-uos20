@@ -21,7 +21,7 @@ grep -Fxq 'managed-by=native-package' "$marker"
 grep -Fxq 'runtime=native' "$marker"
 flavor=$(sed -n 's/^flavor=//p' "$marker")
 [[ -z "$expected_flavor" || "$flavor" == "$expected_flavor" ]]
-case "$flavor" in universal|ibus|fcitx5) ;; *) exit 1;; esac
+case "$flavor" in universal|ibus|fcitx5|uos) ;; *) exit 1;; esac
 includes_ibus=false
 includes_fcitx=false
 case "$flavor" in
@@ -95,6 +95,20 @@ if [[ "$includes_fcitx" == true ]]; then
 else
   [[ ! -e /usr/bin/vocotype-fcitx5-backend ]]
   [[ ! -e /usr/share/fcitx5/addon/vocotype.conf ]]
+fi
+
+if [[ "$flavor" == uos ]]; then
+  for path in \
+    /usr/bin/vocotype-uos-daemon \
+    /usr/share/vocotype/uos/config.json \
+    /usr/share/vocotype/uos/uos.json \
+    /usr/lib/systemd/user/vocotype-uos.service \
+    /etc/xdg/autostart/io.github.LeonardNJU.VoCoType.UOS.desktop \
+    /usr/share/doc/vocotype-linux/THIRD_PARTY_MODELS.md; do
+    [[ -e "$path" ]] || { echo "missing UOS package path: $path" >&2; exit 1; }
+  done
+  file /usr/bin/vocotype-uos-daemon | grep -q ELF
+  ldd -r /usr/bin/vocotype-uos-daemon >/dev/null
 fi
 
 bash -n /usr/share/vocotype/scripts/install/common/install-native-user.sh

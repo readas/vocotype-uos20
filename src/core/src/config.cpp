@@ -160,7 +160,7 @@ Json deep_merge(Json base, const Json &overrides) {
 
 std::filesystem::path expand_user_path(const std::filesystem::path &path) {
   const std::string text = path.string();
-  if (text == "~" || text.starts_with("~/")) {
+  if (text == "~" || text.compare(0, 2, "~/") == 0) {
     const char *home = std::getenv("HOME");
     if (home == nullptr || *home == '\0') {
       throw std::runtime_error("HOME is not set; cannot expand config path");

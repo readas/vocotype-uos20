@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "hotkeys": {
+    "transcribe": "F9",
+    "polish": "Shift+F9",
+    "command": "Ctrl+F9"
+  },
+  "input": {
+    "require_target_still_active": false,
+    "restore_text_clipboard": true,
+    "maximum_commit_chars": 10000
+  }
+}

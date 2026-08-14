@@ -3,13 +3,14 @@
   <id>io.github.LeonardNJU.VoCoType</id>
   <name>VoCoType</name>
   <name xml:lang="zh-CN">VoCoType</name>
-  <summary>Offline voice input for IBus and Fcitx 5</summary>
-  <summary xml:lang="zh-CN">适用于 IBus 与 Fcitx 5 的离线语音输入法</summary>
+  <summary>Offline push-to-talk voice input for UOS, IBus and Fcitx</summary>
+  <summary xml:lang="zh-CN">适用于 UOS、IBus 与 Fcitx 的离线语音输入工具</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <description>
-    <p>VoCoType provides push-to-talk offline speech input, terminology handling, inverse text normalization, and optional AI polishing for Linux desktops.</p>
-    <p xml:lang="zh-CN">VoCoType 提供按键说话、本地语音识别、术语库、数字与文本规范化，以及可选的 AI 润色。</p>
+    <p>VoCoType provides push-to-talk offline speech input, a live waveform and transcript HUD, terminology handling, inverse text normalization, and optional AI polishing for Linux desktops.</p>
+    <p xml:lang="zh-CN">VoCoType 提供按键说话、实时声波与转写浮层、本地语音识别、术语库、文本规范化和可选的 AI 润色。</p>
+    <p xml:lang="zh-CN">安装后可在图形设置中下载并校验离线识别模型；模型与语音默认保存在本机。</p>
   </description>
   <launchable type="desktop-id">io.github.LeonardNJU.VoCoType.Settings.desktop</launchable>
   <provides>
@@ -23,6 +24,11 @@
   </developer>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="5.0.0" date="2026-08-14">
+      <description>
+        <p>Adds the UOS/X11 standalone daemon, live waveform HUD, real-time transcript preview, graphical model management with verification and resumable downloads, and release-grade UOS packaging.</p>
+      </description>
+    </release>
     <release version="5.0.0-beta.5" date="2026-07-30" type="development">
       <description>
         <p>Prepares the final offline ASR model and terminology hotword graph while the user is speaking across macOS, IBus, Fcitx 5, and Universal packages.</p>

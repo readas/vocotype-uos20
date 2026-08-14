@@ -333,11 +333,11 @@ Lexicon build_lexicon(std::vector<TermEntry> entries,
     }
     for (const UString &alias : entry.aliases) {
       const UString folded = ascii_casefold(alias);
-      if (canonical_keys.contains(folded) &&
+      if (canonical_keys.find(folded) != canonical_keys.end() &&
           folded != ascii_casefold(entry.canonical)) {
         continue;
       }
-      if (!replacements.contains(folded)) {
+      if (replacements.find(folded) == replacements.end()) {
         replacements.emplace(folded, entry.canonical);
         alias_order.push_back(alias);
       }
@@ -421,7 +421,9 @@ std::filesystem::path terms_path() {
 struct FileSignature {
   std::uintmax_t size = 0;
   std::filesystem::file_time_type modified{};
-  bool operator==(const FileSignature &) const = default;
+  bool operator==(const FileSignature &other) const {
+    return size == other.size && modified == other.modified;
+  }
 };
 
 std::optional<FileSignature> file_signature(const std::filesystem::path &path) {

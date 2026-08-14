@@ -285,7 +285,7 @@ Json VoiceEditPlanner::validate_model_output(const std::string &output,
         throw std::runtime_error("key_actions 中的每一项必须是对象");
       }
       const std::string key = normalized_key(safe_string(raw_action, "key"));
-      if (!kAllowedKeys.contains(key)) {
+      if (kAllowedKeys.find(key) == kAllowedKeys.end()) {
         throw std::runtime_error("不允许的按键动作：" +
                                  (key.empty() ? std::string("(空)") : key));
       }
@@ -301,7 +301,7 @@ Json VoiceEditPlanner::validate_model_output(const std::string &output,
             throw std::runtime_error("modifiers 必须是字符串数组");
           }
           const std::string modifier = normalized_name(item.get<std::string>());
-          if (!kAllowedModifiers.contains(modifier)) {
+          if (kAllowedModifiers.find(modifier) == kAllowedModifiers.end()) {
             throw std::runtime_error("不允许的修饰键：" + modifier);
           }
           if (seen.insert(modifier).second) {

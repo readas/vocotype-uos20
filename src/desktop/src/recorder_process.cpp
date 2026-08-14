@@ -112,8 +112,10 @@ void RecorderProcess::start(const std::string &executable,
           const std::string payload =
               type == "audio"       ? value.value("path", "")
               : type == "partial"   ? value.value("text", "")
+              : type == "level"     ? std::to_string(value.value("value", 0.0))
+              : type == "waveform"  ? value.value("values", nlohmann::json::array()).dump()
               : type == "recording" ? value.value("device_name", "")
-              : type.starts_with("preview_")
+              : type.compare(0, 8, "preview_") == 0
                   ? value.value("message", "")
                   : value.value("error", "");
           if (type == "audio") {

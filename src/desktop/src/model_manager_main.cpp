@@ -176,7 +176,13 @@ void download(const std::string &model, const FileSpec &file,
               const std::filesystem::path &destination) {
   std::filesystem::create_directories(destination.parent_path());
   const auto partial = destination.string() + ".part";
-  FILE *output = std::fopen(partial.c_str(), "wb");
+  std::error_code size_error;
+  const curl_off_t resume_from =
+      std::filesystem::is_regular_file(partial)
+          ? static_cast<curl_off_t>(std::filesystem::file_size(partial,
+                                                               size_error))
+          : 0;
+  FILE *output = std::fopen(partial.c_str(), resume_from > 0 ? "ab" : "wb");
   if (!output)
     throw std::runtime_error("cannot create " + partial);
   CURL *curl = curl_easy_init();
@@ -196,6 +202,9 @@ void download(const std::string &model, const FileSpec &file,
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
   curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
   curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 60L);
+  curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+  if (resume_from > 0)
+    curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE, resume_from);
   curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
   curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress_callback);
   curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progress);
@@ -204,9 +213,18 @@ void download(const std::string &model, const FileSpec &file,
   curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
   curl_easy_cleanup(curl);
   std::fclose(output);
+  if (resume_from > 0 &&
+      (result == CURLE_RANGE_ERROR || status == 416)) {
+    std::filesystem::remove(partial);
+    return download(model, file, destination);
+  }
   if (result != CURLE_OK)
     throw std::runtime_error("download failed for " + model + "/" + file.name +
                              ": " + curl_easy_strerror(result));
+  if (resume_from > 0 && status != 206) {
+    std::filesystem::remove(partial);
+    return download(model, file, destination);
+  }
   if (status < 200 || status >= 300)
     throw std::runtime_error("HTTP " + std::to_string(status) + " for " + url);
   const std::string actual = sha256_file(partial);
@@ -225,9 +243,14 @@ void download(const std::string &model, const FileSpec &file,
 }
 
 Json check_models(const std::filesystem::path &cache, bool include_streaming,
-                  bool repair) {
+                  bool repair, bool verify_hash) {
   int checked = 0;
   int missing = 0;
+  int total = 0;
+  for (const auto &model : manifest()) {
+    if (!model.streaming || include_streaming)
+      total += static_cast<int>(model.files.size());
+  }
   Json files = Json::array();
   for (const auto &model : manifest()) {
     if (model.streaming && !include_streaming)
@@ -236,7 +259,7 @@ Json check_models(const std::filesystem::path &cache, bool include_streaming,
       ++checked;
       const auto destination = cache / model.id / file.name;
       bool valid = std::filesystem::is_regular_file(destination) &&
-                   sha256_file(destination) == file.sha256;
+                   (!verify_hash || sha256_file(destination) == file.sha256);
       if (!valid && repair) {
         download(model.id, file, destination);
         valid = true;
@@ -247,11 +270,18 @@ Json check_models(const std::filesystem::path &cache, bool include_streaming,
                        {"file", file.name},
                        {"valid", valid},
                        {"path", destination.string()}});
+      std::cout << Json{{"type", "check_progress"},
+                        {"index", checked},
+                        {"total", total}}
+                       .dump()
+                << '\n'
+                << std::flush;
     }
   }
   return {{"success", missing == 0},
           {"checked", checked},
           {"missing", missing},
+          {"verified", verify_hash},
           {"cache", cache.string()},
           {"files", files}};
 }
@@ -262,6 +292,7 @@ int main(int argc, char **argv) {
   try {
     bool repair = false;
     bool streaming = true;
+    bool verify_hash = true;
     std::filesystem::path cache = default_cache();
     for (int index = 1; index < argc; ++index) {
       const std::string argument = argv[index];
@@ -269,6 +300,10 @@ int main(int argc, char **argv) {
         repair = true;
       else if (argument == "--check")
         repair = false;
+      else if (argument == "--quick-check") {
+        repair = false;
+        verify_hash = false;
+      }
       else if (argument == "--minimal")
         streaming = false;
       else if (argument == "--all")
@@ -276,14 +311,14 @@ int main(int argc, char **argv) {
       else if (argument == "--cache" && index + 1 < argc)
         cache = argv[++index];
       else if (argument == "--help") {
-        std::cout << "Usage: vocotype-model-manager [--check|--download] "
+        std::cout << "Usage: vocotype-model-manager [--quick-check|--check|--download] "
                      "[--minimal|--all] [--cache DIR]\n";
         return 0;
       } else
         throw std::runtime_error("unknown argument: " + argument);
     }
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    const Json result = check_models(cache, streaming, repair);
+    const Json result = check_models(cache, streaming, repair, verify_hash);
     curl_global_cleanup();
     std::cout << result.dump() << '\n';
     return result.value("success", false) ? 0 : 2;

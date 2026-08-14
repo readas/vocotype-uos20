@@ -84,7 +84,7 @@ std::filesystem::path expand_user(const std::filesystem::path &path) {
   const std::string value = path.string();
   if (value == "~")
     return home_path();
-  if (value.starts_with("~/"))
+  if (value.compare(0, 2, "~/") == 0)
     return home_path() / value.substr(2);
   return path;
 }

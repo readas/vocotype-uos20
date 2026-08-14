@@ -20,6 +20,7 @@ TITLE=$(vocotype_flavor_field "$FLAVOR" title)
 SUMMARY=$(vocotype_flavor_field "$FLAVOR" summary)
 INCLUDES_IBUS=$(vocotype_flavor_field "$FLAVOR" includes_ibus)
 INCLUDES_FCITX=$(vocotype_flavor_field "$FLAVOR" includes_fcitx5)
+INCLUDES_UOS=$(vocotype_flavor_field "$FLAVOR" includes_uos)
 read -r -a CONFLICT_LIST <<<"$(vocotype_flavor_field "$FLAVOR" conflicts)"
 join_by() { local delimiter=$1; shift; local result= first=true; for value in "$@"; do if [[ "$first" == true ]]; then result=$value; first=false; else result+="$delimiter$value"; fi; done; printf '%s' "$result"; }
 escape_sed() { printf '%s' "$1" | sed -e 's/[&|\\]/\\&/g'; }
@@ -30,6 +31,7 @@ case "$FORMAT" in
     depends=('${shlibs:Depends}' '${misc:Depends}' libgtk-3-0 libportaudio2)
     [[ "$INCLUDES_IBUS" == true ]] && { build+=(libibus-1.0-dev librime-dev); depends+=(ibus librime1 librime-data rime-data-luna-pinyin); }
     [[ "$INCLUDES_FCITX" == true ]] && { build+=(libfcitx5core-dev); depends+=(fcitx5); }
+    [[ "$INCLUDES_UOS" == true ]] && { build+=(libx11-dev libxtst-dev); depends+=(libx11-6 libxtst6); }
     build_text=$(join_by ', ' "${build[@]}")
     depends_text=$(join_by ', ' "${depends[@]}")
     conflicts_text=$(join_by ', ' "${CONFLICT_LIST[@]}")

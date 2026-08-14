@@ -99,7 +99,8 @@ bool begins_with_label(const std::string &text,
                        const std::vector<std::string> &labels) {
   const std::string normalized = ascii_lower(trim(text));
   for (const std::string &label : labels) {
-    if (normalized.starts_with(ascii_lower(label))) {
+    const std::string lowered_label = ascii_lower(label);
+    if (normalized.compare(0, lowered_label.size(), lowered_label) == 0) {
       return true;
     }
   }
@@ -184,7 +185,7 @@ bool reasoning_line(const std::string &line) {
   if (begins_with_label(value, prefixes)) {
     return true;
   }
-  if (value.starts_with("-") || value.starts_with("*")) {
+  if (value.compare(0, 1, "-") == 0 || value.compare(0, 1, "*") == 0) {
     return true;
   }
   std::size_t index = 0;
@@ -363,7 +364,7 @@ bool process_sse_payload(StreamContext &context,
       return emit_stream(context, {"heartbeat"});
     }
     const std::string increment =
-        visible.starts_with(context.emitted_visible)
+        visible.compare(0, context.emitted_visible.size(), context.emitted_visible) == 0
             ? visible.substr(context.emitted_visible.size())
             : visible;
     context.emitted_visible = visible;
@@ -398,13 +399,13 @@ bool process_stream_line(StreamContext &context, std::string line) {
   if (line.empty()) {
     return flush_sse(context);
   }
-  if (line.starts_with(":")) {
+  if (line.compare(0, 1, ":") == 0) {
     context.saw_sse = true;
     context.saw_event = true;
     context.last_event = Clock::now();
     return emit_stream(context, {"heartbeat"});
   }
-  if (line.starts_with("data:")) {
+  if (line.compare(0, 5, "data:") == 0) {
     context.saw_sse = true;
     std::string data = line.substr(5);
     if (!data.empty() && data.front() == ' ') {

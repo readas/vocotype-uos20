@@ -30,3 +30,15 @@ web/docs/
 .local-shell-mcp/
 .transfer/
 develop/
+
+# Local agent/editor staging and generated reports
+.codex-uos-stage/
+.gitee-stage/
+.vscode/
+compile_commands.json
+coverage/
+
+# Runtime state, downloaded models and native worker build products
+src/.cache/
+src/workers/funasr/build/
+models/

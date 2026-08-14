@@ -2,7 +2,7 @@
 Type=Application
 Name=VoCoType UOS20 Voice Input
 Comment=Independent push-to-talk offline voice input for UOS 20 X11
-Exec=vocotype-uos-daemon
+Exec=systemctl --user start vocotype-uos.service
 Terminal=false
 Categories=Utility;Accessibility;
 StartupNotify=false

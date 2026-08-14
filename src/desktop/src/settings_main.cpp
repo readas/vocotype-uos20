@@ -110,6 +110,7 @@ struct SettingsWindow {
   Hotkey edit_hotkey = vocotype::desktop::parse_hotkey("Ctrl+F9");
   HotkeySlot hotkey_capture_slot = HotkeySlot::none;
   guint hotkey_capture_modifier = 0;
+  bool daemon_paused_for_hotkey_capture = false;
   bool transcribe_hotkey_changed = false;
   bool polish_hotkey_changed = false;
   bool edit_hotkey_changed = false;
@@ -286,7 +287,10 @@ void refresh_hotkey_button(SettingsWindow &window, HotkeySlot slot) {
     return;
   const std::string text =
       vocotype::desktop::hotkey_to_string(hotkey_for_slot(window, slot));
-  gtk_button_set_label(button, text.empty() ? "录制快捷键" : text.c_str());
+  const std::string label = text.empty() ? "点击修改" : text + "  ·  修改";
+  gtk_button_set_label(button, label.c_str());
+  gtk_widget_set_tooltip_text(GTK_WIDGET(button),
+                              "点击后直接按下新的快捷键；Esc 取消");
 }
 
 std::string trim_shortcut(std::string value) {
@@ -590,6 +594,24 @@ std::string hotkey_candidate_error(const SettingsWindow &window,
   return {};
 }
 
+bool uos_runtime_installed();
+bool restart_uos_daemon_for_settings();
+
+bool pause_uos_daemon_for_hotkey_capture() {
+  if (!uos_runtime_installed())
+    return true;
+  const Json result =
+      run_command({"systemctl", "--user", "stop", "vocotype-uos.service"});
+  return result.value("success", false);
+}
+
+void resume_uos_daemon_after_hotkey_capture(SettingsWindow &window) {
+  if (!window.daemon_paused_for_hotkey_capture)
+    return;
+  window.daemon_paused_for_hotkey_capture = false;
+  (void)restart_uos_daemon_for_settings();
+}
+
 void cancel_hotkey_capture(SettingsWindow &window,
                            const std::string &message = "已取消快捷键录制") {
   const HotkeySlot slot = window.hotkey_capture_slot;
@@ -597,6 +619,7 @@ void cancel_hotkey_capture(SettingsWindow &window,
   window.hotkey_capture_modifier = 0;
   if (slot != HotkeySlot::none)
     refresh_hotkey_button(window, slot);
+  resume_uos_daemon_after_hotkey_capture(window);
   set_hotkey_status(window, message, "status-warn");
 }
 
@@ -619,6 +642,7 @@ void accept_hotkey_candidate(SettingsWindow &window, const Hotkey &candidate) {
   window.hotkey_capture_slot = HotkeySlot::none;
   window.hotkey_capture_modifier = 0;
   refresh_hotkey_button(window, slot);
+  resume_uos_daemon_after_hotkey_capture(window);
   set_hotkey_status(window,
                     std::string("✓ 已录制“") + hotkey_slot_name(slot) + "”：" +
                         vocotype::desktop::hotkey_to_string(candidate) +
@@ -628,7 +652,13 @@ void accept_hotkey_candidate(SettingsWindow &window, const Hotkey &candidate) {
 
 void begin_hotkey_capture(SettingsWindow &window, HotkeySlot slot) {
   if (window.hotkey_capture_slot != HotkeySlot::none)
-    refresh_hotkey_button(window, window.hotkey_capture_slot);
+    cancel_hotkey_capture(window, "已取消上一项快捷键录制");
+  if (!pause_uos_daemon_for_hotkey_capture()) {
+    set_hotkey_status(window, "无法暂停语音后台，暂不能安全录制快捷键",
+                      "status-fail");
+    return;
+  }
+  window.daemon_paused_for_hotkey_capture = uos_runtime_installed();
   window.hotkey_capture_slot = slot;
   window.hotkey_capture_modifier = 0;
   GtkButton *button = hotkey_button_for_slot(window, slot);
@@ -637,7 +667,7 @@ void begin_hotkey_capture(SettingsWindow &window, HotkeySlot slot) {
   gtk_widget_grab_focus(window.window);
   set_hotkey_status(window,
                     std::string("正在录制“") + hotkey_slot_name(slot) +
-                        "”。按 Esc 取消；右 Alt 等单独修饰键请按下后松开。",
+                        "”。语音后台已临时暂停，不会触发录音；按 Esc 取消。",
                     "status-warn");
 }
 
@@ -993,21 +1023,21 @@ void save_config(SettingsWindow &window) {
 
   window.config["asr"]["native_enabled"] = true;
   window.config["asr_streaming"]["enabled"] =
-      gtk_switch_get_active(window.streaming_enabled);
+      gtk_switch_get_active(window.streaming_enabled) == TRUE;
   window.config["asr_streaming"]["live_commit"] =
-      gtk_switch_get_active(window.live_commit_enabled);
+      gtk_switch_get_active(window.live_commit_enabled) == TRUE;
   auto &normalization = window.config["normalization"];
   normalization["enabled"] =
-      gtk_switch_get_active(window.normalization_enabled);
-  normalization["compact_dates"] = gtk_switch_get_active(window.compact_dates);
-  normalization["compact_times"] = gtk_switch_get_active(window.compact_times);
+      gtk_switch_get_active(window.normalization_enabled) == TRUE;
+  normalization["compact_dates"] = gtk_switch_get_active(window.compact_dates) == TRUE;
+  normalization["compact_times"] = gtk_switch_get_active(window.compact_times) == TRUE;
   normalization["compact_distances"] =
-      gtk_switch_get_active(window.compact_distances);
+      gtk_switch_get_active(window.compact_distances) == TRUE;
   normalization["currency_symbols"] =
-      gtk_switch_get_active(window.currency_symbols);
+      gtk_switch_get_active(window.currency_symbols) == TRUE;
 
   auto &slm = window.config["slm"];
-  slm["enabled"] = gtk_switch_get_active(window.slm_enabled);
+  slm["enabled"] = gtk_switch_get_active(window.slm_enabled) == TRUE;
   slm["endpoint"] = gtk_entry_get_text(window.slm_endpoint);
   slm["model"] = gtk_entry_get_text(window.slm_model);
   slm["api_key_env"] = gtk_entry_get_text(window.slm_api_key_env);
@@ -1020,9 +1050,9 @@ void save_config(SettingsWindow &window) {
   }
   slm["min_chars"] = gtk_spin_button_get_value_as_int(window.slm_min_chars);
   slm["timeout_ms"] = gtk_spin_button_get_value_as_int(window.slm_timeout);
-  slm["remote_stream"] = gtk_switch_get_active(window.slm_streaming);
-  slm["enable_thinking"] = gtk_switch_get_active(window.slm_thinking);
-  slm["edit_enabled"] = gtk_switch_get_active(window.edit_enabled);
+  slm["remote_stream"] = gtk_switch_get_active(window.slm_streaming) == TRUE;
+  slm["enable_thinking"] = gtk_switch_get_active(window.slm_thinking) == TRUE;
+  slm["edit_enabled"] = gtk_switch_get_active(window.edit_enabled) == TRUE;
   slm["edit_max_tokens"] = std::max(1024, slm.value("edit_max_tokens", 1024));
 
   const int style_index =
@@ -2985,20 +3015,20 @@ GtkWidget *build_recognition(SettingsWindow &window) {
   gtk_box_pack_start(GTK_BOX(audio_card),
                      sui::make_row("设备状态", "", audio_actions), FALSE, FALSE,
                      0);
-  gtk_box_pack_start(GTK_BOX(page.content), audio_card, FALSE, FALSE, 0);
-
   gtk_box_pack_start(
       GTK_BOX(page.content),
       sui::make_section_heading(
           "语音快捷键",
-          "点击右侧按钮后直接按键录制。设置同时用于 UOS/X11、Fcitx 5 与 IBus；检测到"
-          "普通输入键、重复项或已知系统冲突时不会接受。"),
+          "点击每项“修改”后直接按键录制，Esc 可取消。设置同时用于 UOS/X11、Fcitx 5 与 IBus；"
+          "检测到普通输入键、重复项或已知系统冲突时不会接受。"),
       FALSE, FALSE, 0);
   GtkWidget *hotkey_card = sui::make_card();
-  window.transcribe_hotkey_button = GTK_BUTTON(gtk_button_new_with_label("F9"));
+  window.transcribe_hotkey_button =
+      GTK_BUTTON(gtk_button_new_with_label("F9  ·  修改"));
   window.polish_hotkey_button =
-      GTK_BUTTON(gtk_button_new_with_label("Shift+F9"));
-  window.edit_hotkey_button = GTK_BUTTON(gtk_button_new_with_label("Ctrl+F9"));
+      GTK_BUTTON(gtk_button_new_with_label("Shift+F9  ·  修改"));
+  window.edit_hotkey_button =
+      GTK_BUTTON(gtk_button_new_with_label("Ctrl+F9  ·  修改"));
   for (GtkButton *button :
        {window.transcribe_hotkey_button, window.polish_hotkey_button,
         window.edit_hotkey_button}) {
@@ -3031,6 +3061,7 @@ GtkWidget *build_recognition(SettingsWindow &window) {
       sui::make_row("校验状态", "", GTK_WIDGET(window.hotkey_status)), FALSE,
       FALSE, 0);
   gtk_box_pack_start(GTK_BOX(page.content), hotkey_card, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(page.content), audio_card, FALSE, FALSE, 0);
 
   g_signal_connect_swapped(window.transcribe_hotkey_button, "clicked",
                            G_CALLBACK(+[](SettingsWindow *self) {
@@ -3244,11 +3275,11 @@ GtkWidget *build_recognition(SettingsWindow &window) {
       if (!vocotype::desktop::ensure_native_core())
         throw std::runtime_error("Core 未启动");
       const Json normalization{
-          {"enabled", gtk_switch_get_active(self->normalization_enabled)},
-          {"compact_dates", gtk_switch_get_active(self->compact_dates)},
-          {"compact_times", gtk_switch_get_active(self->compact_times)},
-          {"compact_distances", gtk_switch_get_active(self->compact_distances)},
-          {"currency_symbols", gtk_switch_get_active(self->currency_symbols)},
+          {"enabled", gtk_switch_get_active(self->normalization_enabled) == TRUE},
+          {"compact_dates", gtk_switch_get_active(self->compact_dates) == TRUE},
+          {"compact_times", gtk_switch_get_active(self->compact_times) == TRUE},
+          {"compact_distances", gtk_switch_get_active(self->compact_distances) == TRUE},
+          {"currency_symbols", gtk_switch_get_active(self->currency_symbols) == TRUE},
       };
       const Json result = vocotype::desktop::unix_json_request(
           vocotype::desktop::backend_socket_path(),

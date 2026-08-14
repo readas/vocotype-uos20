@@ -107,6 +107,16 @@ void install_default_config(const std::string &name) {
   if (error && !std::filesystem::is_regular_file(destination)) throw std::runtime_error("cannot install default configuration: " + name);
   std::filesystem::permissions(destination, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace);
 }
+bool json_bool(const Json &object, const char *key, bool fallback) {
+  const auto value = object.find(key);
+  if (value == object.end())
+    return fallback;
+  if (value->is_boolean())
+    return value->get<bool>();
+  if (value->is_number())
+    return value->get<double>() != 0.0;
+  return fallback;
+}
 std::filesystem::path model_cache_root() {
   if (const char *configured = std::getenv("MODELSCOPE_CACHE");
       configured && *configured)
@@ -481,5 +491,5 @@ int main(int argc, char **argv) {
     std::cerr << "cannot open X11 display\n";
     return 1;
   }
-  try { SingleInstance instance; install_default_config("config.json"); install_default_config("uos.json"); const Json config = vocotype::desktop::read_json_file(vocotype::desktop::config_dir() / "uos.json", true); const Json hotkeys = config.value("hotkeys", Json::object()); const Json shared = vocotype::desktop::read_json_file(vocotype::desktop::runtime_config_path(), true); const bool live_commit = shared.value("asr_streaming", Json::object()).value("live_commit", true); const std::string socket = vocotype::desktop::backend_socket_path(); if (!vocotype::desktop::ensure_native_core(socket, vocotype::desktop::runtime_config_path(), 45000)) std::cerr << "vocotype-uos-daemon: native core prewarm failed; F9 will retry\n"; Daemon daemon(display, {{vocotype::desktop::parse_hotkey(hotkeys.value("transcribe", "F9"), vocotype::desktop::parse_hotkey("F9")), vocotype::desktop::parse_hotkey(hotkeys.value("polish", "Shift+F9"), vocotype::desktop::parse_hotkey("Shift+F9")), vocotype::desktop::parse_hotkey(hotkeys.value("command", "Ctrl+F9"), vocotype::desktop::parse_hotkey("Ctrl+F9"))}}, live_commit); daemon.grab_hotkeys(); std::thread([socket] { prewarm_streaming_worker(socket); }).detach(); while (daemon.running()) { while (XPending(display)) { XEvent event{}; XNextEvent(display, &event); if (!autorepeat_release(display, event)) daemon.handle_event(event); } while (g_main_context_iteration(nullptr, FALSE)) {} g_usleep(10000); } } catch (const std::exception &error) { std::cerr << "vocotype-uos-daemon: " << error.what() << '\n'; XCloseDisplay(display); return 1; }
+  try { SingleInstance instance; install_default_config("config.json"); install_default_config("uos.json"); const Json config = vocotype::desktop::read_json_file(vocotype::desktop::config_dir() / "uos.json", true); const Json hotkeys = config.value("hotkeys", Json::object()); const Json shared = vocotype::desktop::read_json_file(vocotype::desktop::runtime_config_path(), true); const bool live_commit = json_bool(shared.value("asr_streaming", Json::object()), "live_commit", true); const std::string socket = vocotype::desktop::backend_socket_path(); if (!vocotype::desktop::ensure_native_core(socket, vocotype::desktop::runtime_config_path(), 45000)) std::cerr << "vocotype-uos-daemon: native core prewarm failed; F9 will retry\n"; Daemon daemon(display, {{vocotype::desktop::parse_hotkey(hotkeys.value("transcribe", "F9"), vocotype::desktop::parse_hotkey("F9")), vocotype::desktop::parse_hotkey(hotkeys.value("polish", "Shift+F9"), vocotype::desktop::parse_hotkey("Shift+F9")), vocotype::desktop::parse_hotkey(hotkeys.value("command", "Ctrl+F9"), vocotype::desktop::parse_hotkey("Ctrl+F9"))}}, live_commit); daemon.grab_hotkeys(); std::thread([socket] { prewarm_streaming_worker(socket); }).detach(); while (daemon.running()) { while (XPending(display)) { XEvent event{}; XNextEvent(display, &event); if (!autorepeat_release(display, event)) daemon.handle_event(event); } while (g_main_context_iteration(nullptr, FALSE)) {} g_usleep(10000); } } catch (const std::exception &error) { std::cerr << "vocotype-uos-daemon: " << error.what() << '\n'; XCloseDisplay(display); return 1; }
 }

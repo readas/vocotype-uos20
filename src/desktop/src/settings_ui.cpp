@@ -5,82 +5,139 @@ namespace {
 
 constexpr const char *kCss = R"CSS(
 window {
-  background-color: @theme_bg_color;
-  color: @theme_fg_color;
+  background-color: #f7f9fc;
+  color: #252a33;
+  font-family: "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font-size: 14px;
 }
 headerbar {
-  background-color: @theme_bg_color;
-  color: @theme_fg_color;
-  border-bottom: 1px solid alpha(@theme_fg_color, 0.16);
+  background-color: #ffffff;
+  color: #252a33;
+  border-bottom: 1px solid #e5e9ef;
+  min-height: 58px;
+  padding: 0 10px;
+}
+.app-brand { margin-left: 4px; }
+.app-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: #252a33;
+}
+.app-subtitle {
+  font-size: 12px;
+  color: #757d89;
 }
 .sidebar {
-  background-color: shade(@theme_bg_color, 0.96);
-  color: @theme_fg_color;
-  border-right: 1px solid alpha(@theme_fg_color, 0.16);
-  padding: 12px;
+  background-color: #ffffff;
+  color: #3e4652;
+  border-right: 1px solid #e5e9ef;
+  padding: 22px 14px;
 }
-.page { padding: 28px 34px; }
+.page { padding: 26px 30px 34px 30px; }
 .page-title {
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 700;
-  color: @theme_fg_color;
+  color: #252a33;
 }
 .page-subtitle {
-  font-size: 14px;
-  color: alpha(@theme_fg_color, 0.68);
-  margin-bottom: 14px;
+  font-size: 13px;
+  color: #737c89;
+  margin-bottom: 10px;
 }
 .section-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: @theme_fg_color;
-  margin-top: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #343b46;
+  margin-top: 6px;
 }
 .card {
-  background-color: @theme_base_color;
-  color: @theme_text_color;
-  border: 1px solid alpha(@theme_fg_color, 0.16);
-  border-radius: 12px;
-  padding: 4px;
+  background-color: #ffffff;
+  color: #343b46;
+  border: 1px solid #dfe4ea;
+  border-radius: 10px;
+  padding: 3px;
 }
 .card-row {
-  padding: 12px 14px;
-  border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
+  padding: 13px 15px;
+  border-bottom: 1px solid #edf0f4;
 }
 .card-row:last-child {
   border-bottom-width: 0;
 }
 .row-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  color: @theme_text_color;
+  color: #343b46;
 }
 .row-subtitle {
   font-size: 12px;
-  color: alpha(@theme_text_color, 0.68);
+  color: #7b8491;
 }
+.caption { color: #7b8491; font-size: 12px; }
 .status-pass { color: #168b46; font-weight: 600; }
 .status-warn { color: #a66a00; font-weight: 600; }
 .status-fail { color: #bf2c2c; font-weight: 600; }
+.hero-title { font-size: 20px; font-weight: 600; }
+.hero-subtitle { font-size: 14px; color: #59616d; }
 .monospace { font-family: monospace; }
 .preview {
-  background-color: shade(@theme_base_color, 0.96);
-  color: @theme_text_color;
+  background-color: #f3f6fa;
+  color: #343b46;
   border-radius: 8px;
   padding: 12px;
 }
 .waveform {
-  background-color: shade(@theme_base_color, 0.96);
-  border: 1px solid alpha(@theme_fg_color, 0.18);
+  background-color: #182028;
+  border: 1px solid #dfe4ea;
   border-radius: 8px;
 }
 .accent {
-  background-color: @theme_selected_bg_color;
-  color: @theme_selected_fg_color;
+  background-color: #2788f5;
+  color: #ffffff;
   border-radius: 8px;
   padding: 8px 15px;
 }
-stacksidebar row { min-height: 36px; }
+.nav-list {
+  background-color: transparent;
+}
+.nav-list row {
+  min-height: 54px;
+  margin: 3px 0;
+  padding: 0 14px;
+  border-radius: 10px;
+}
+.nav-list row label {
+  color: #3e4652;
+  font-size: 15px;
+  font-weight: 400;
+}
+.nav-list row:selected {
+  background-color: #dcecff;
+  color: #1677e8;
+}
+.nav-list row:selected label {
+  color: #075fb8;
+  font-weight: 600;
+}
+.nav-list row:selected image { color: #1677e8; }
+button {
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 2px 12px;
+  font-size: 14px;
+}
+button.suggested-action {
+  background-image: none;
+  background-color: #2788f5;
+  color: #ffffff;
+  border-color: #2788f5;
+}
+entry, combobox button, spinbutton {
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+switch { min-width: 38px; }
 textview { padding: 8px; }
 )CSS";
 
@@ -153,7 +210,9 @@ GtkWidget *make_section_heading(const char *title, const char *subtitle) {
 
 GtkWidget *make_row(const char *title, const char *subtitle,
                     GtkWidget *control) {
-  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+  // Start compact so natural-size negotiation never locks the window wide;
+  // the allocation callback switches spacious windows back to a row layout.
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
   add_class(row, "card-row");
   GtkWidget *labels = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
   gtk_box_pack_start(GTK_BOX(labels), make_label(title, "row-title"), FALSE,
@@ -164,8 +223,43 @@ GtkWidget *make_row(const char *title, const char *subtitle,
   }
   gtk_box_pack_start(GTK_BOX(row), labels, TRUE, TRUE, 0);
   if (control) {
+    // GtkComboBoxText uses the full device name as its natural minimum width.
+    // Ellipsizing the renderer keeps long ALSA/PulseAudio names from forcing
+    // the entire settings window wider than a small desktop viewport.
+    if (GTK_IS_CELL_LAYOUT(control)) {
+      GList *cells = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(control));
+      for (GList *item = cells; item; item = item->next) {
+        if (GTK_IS_CELL_RENDERER_TEXT(item->data)) {
+          g_object_set(item->data, "ellipsize", PANGO_ELLIPSIZE_END,
+                       "width-chars", 24, nullptr);
+        }
+      }
+      g_list_free(cells);
+    }
     gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
     gtk_box_pack_end(GTK_BOX(row), control, FALSE, FALSE, 0);
+    g_object_set_data(G_OBJECT(row), "vocotype-row-control", control);
+    g_signal_connect(
+        row, "size-allocate",
+        G_CALLBACK(+[](GtkWidget *widget, GtkAllocation *allocation, gpointer) {
+          GtkWidget *child = GTK_WIDGET(g_object_get_data(
+              G_OBJECT(widget), "vocotype-row-control"));
+          if (!child)
+            return;
+          GtkWidget *toplevel = gtk_widget_get_toplevel(widget);
+          const int window_width = GTK_IS_WINDOW(toplevel)
+                                       ? gtk_widget_get_allocated_width(toplevel)
+                                       : allocation->width;
+          const bool compact = window_width < 1000 || allocation->width < 620;
+          gtk_orientable_set_orientation(
+              GTK_ORIENTABLE(widget),
+              compact ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+          gtk_widget_set_halign(child,
+                                compact ? GTK_ALIGN_FILL : GTK_ALIGN_END);
+          gtk_widget_set_hexpand(child, compact);
+          gtk_widget_set_margin_top(child, compact ? 10 : 0);
+        }),
+        nullptr);
   }
   return row;
 }
@@ -178,11 +272,13 @@ GtkWidget *make_switch() {
 
 GtkWidget *make_entry(int width_chars) {
   GtkWidget *entry = gtk_entry_new();
+  // Entries expand into available space; a small natural width is important
+  // so API URLs and model names can reflow instead of imposing a window min.
   gtk_entry_set_width_chars(GTK_ENTRY(entry),
-                            width_chars < 30 ? 30 : width_chars);
+                            width_chars < 12 ? 12 : width_chars);
   gtk_entry_set_max_width_chars(GTK_ENTRY(entry),
-                                width_chars < 60 ? 60 : width_chars);
-  gtk_widget_set_hexpand(entry, FALSE);
+                                width_chars < 46 ? 46 : width_chars);
+  gtk_widget_set_hexpand(entry, TRUE);
   gtk_widget_set_halign(entry, GTK_ALIGN_END);
   return entry;
 }
@@ -211,7 +307,25 @@ GtkWidget *make_preview_label(const char *text) {
 }
 
 GtkWidget *make_button_row() {
-  return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  g_signal_connect(
+      row, "size-allocate",
+      G_CALLBACK(+[](GtkWidget *widget, GtkAllocation *, gpointer) {
+        GtkWidget *toplevel = gtk_widget_get_toplevel(widget);
+        const int width = GTK_IS_WINDOW(toplevel)
+                              ? gtk_widget_get_allocated_width(toplevel)
+                              : 0;
+        GList *children = gtk_container_get_children(GTK_CONTAINER(widget));
+        const int child_count = g_list_length(children);
+        g_list_free(children);
+        const bool compact_many_actions = width < 1000 && child_count > 3;
+        gtk_orientable_set_orientation(
+            GTK_ORIENTABLE(widget),
+            compact_many_actions ? GTK_ORIENTATION_VERTICAL
+                                 : GTK_ORIENTATION_HORIZONTAL);
+      }),
+      nullptr);
+  return row;
 }
 
 GtkWidget *make_status_label(const char *text) {

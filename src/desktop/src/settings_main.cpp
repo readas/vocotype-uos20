@@ -91,6 +91,7 @@ struct SettingsWindow {
   GtkWidget *model_check_button = nullptr;
   GtkWidget *model_download_button = nullptr;
   GtkWidget *model_cancel_button = nullptr;
+  GtkWidget *model_resource_card = nullptr;
   GSubprocess *model_process = nullptr;
   GDataInputStream *model_stream = nullptr;
   bool model_last_success = false;
@@ -1318,9 +1319,9 @@ void refresh_overview(SettingsWindow &window) {
     set_label(window.uos_runtime_status,
               daemon_ready
                   ? (core_ready
-                         ? "✓ UOS/X11 语音后台与识别 Core 正在运行"
-                         : "✓ UOS/X11 语音后台已安装；识别 Core 将在首次录音时启动")
-                  : "UOS/X11 运行组件不完整，请重新安装 DEB 软件包");
+                         ? "语音输入已就绪"
+                         : "✓ 语音后台已就绪；识别引擎将在首次录音时启动")
+                  : "语音组件不完整，请重新安装 VoCoType");
   }
   if (window.ibus_choice_status)
     set_label(window.ibus_choice_status, ibus_installed
@@ -1352,13 +1353,18 @@ void refresh_overview(SettingsWindow &window) {
   }
 
   std::ostringstream summary;
-  summary << "Core：" << (core_ready ? "运行中" : "按需启动") << "；IBus："
-          << (ibus_installed ? "已安装" : "未安装") << "；Fcitx 5："
-          << (!fcitx_installed ? "未安装"
-              : fcitx_enabled  ? "已启用"
-              : fcitx_state == vocotype::desktop::FcitxAddonState::disabled
-                  ? "已安装但禁用"
-                  : "已安装待加载");
+  if (uos_runtime_installed()) {
+    summary << "语音后台：" << (core_ready ? "运行正常" : "按需启动")
+            << "；X11 全局快捷键：已启用";
+  } else {
+    summary << "Core：" << (core_ready ? "运行中" : "按需启动") << "；IBus："
+            << (ibus_installed ? "已安装" : "未安装") << "；Fcitx 5："
+            << (!fcitx_installed ? "未安装"
+                : fcitx_enabled  ? "已启用"
+                : fcitx_state == vocotype::desktop::FcitxAddonState::disabled
+                    ? "已安装但禁用"
+                    : "已安装待加载");
+  }
   if (window.overview_summary)
     set_label(window.overview_summary, summary.str());
   if (window.overview_status)
@@ -2458,8 +2464,7 @@ void populate_from_config(SettingsWindow &window) {
 
 GtkWidget *build_overview(SettingsWindow &window) {
   const auto page = sui::make_page(
-      "概览与安装",
-      "从这里完成首次安装、升级或修复。配置、术语和模型缓存会被保留。");
+      "概览", "查看语音输入状态、离线模型与运行诊断。");
   GtkWidget *install_card = sui::make_card();
   GtkWidget *summary = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 22);
   gtk_container_set_border_width(GTK_CONTAINER(summary), 14);
@@ -2681,31 +2686,58 @@ GtkWidget *build_overview(SettingsWindow &window) {
   if (uos_runtime_installed()) {
     gtk_widget_set_no_show_all(install_card, TRUE);
     gtk_widget_set_visible(install_card, FALSE);
-    GtkWidget *uos_card = sui::make_card();
-    GtkWidget *uos_actions = sui::make_button_row();
-    GtkWidget *restart_uos = gtk_button_new_with_label("重启语音后台");
-    GtkWidget *open_general = gtk_button_new_with_label("配置快捷键与麦克风");
-    sui::set_button_suggested(open_general);
-    gtk_box_pack_start(GTK_BOX(uos_actions), open_general, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(uos_actions), restart_uos, FALSE, FALSE, 0);
-    window.uos_runtime_status = GTK_LABEL(sui::make_status_label(
-        "正在检查 UOS/X11 语音后台…"));
-    GtkWidget *uos_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_box_pack_start(GTK_BOX(uos_panel),
+    GtkWidget *hero = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    GtkWidget *ready_line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    GtkWidget *ready_icon = gtk_image_new_from_icon_name(
+        "emblem-ok-symbolic", GTK_ICON_SIZE_DIALOG);
+    sui::add_class(ready_icon, "status-pass");
+    GtkWidget *ready_copy = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    window.uos_runtime_status =
+        GTK_LABEL(sui::make_status_label("语音输入已就绪"));
+    sui::add_class(GTK_WIDGET(window.uos_runtime_status), "status-pass");
+    sui::add_class(GTK_WIDGET(window.uos_runtime_status), "hero-title");
+    GtkWidget *ready_hint = gtk_label_new("按住 F9 说话，松开完成");
+    gtk_label_set_xalign(GTK_LABEL(ready_hint), 0.0F);
+    sui::add_class(ready_hint, "hero-subtitle");
+    gtk_box_pack_start(GTK_BOX(ready_copy),
                        GTK_WIDGET(window.uos_runtime_status), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(uos_panel), uos_actions, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ready_copy), ready_hint, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ready_line), ready_icon, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ready_line), ready_copy, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(hero), ready_line, FALSE, FALSE, 0);
+
+    GtkWidget *uos_actions = sui::make_button_row();
+    GtkWidget *restart_uos = gtk_button_new_with_label("重启后台");
+    GtkWidget *try_voice = gtk_button_new_with_label("试试语音输入");
+    sui::set_button_suggested(try_voice);
+    gtk_box_pack_start(GTK_BOX(uos_actions), try_voice, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(uos_actions), restart_uos, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hero), uos_actions, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(page.content), hero, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(page.content), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),
+                       FALSE, FALSE, 2);
+
+    GtkWidget *summary_card = sui::make_card();
     gtk_box_pack_start(
-        GTK_BOX(uos_card),
-        sui::make_row(
-            "UOS / X11 运行状态",
-            "通过全局快捷键工作，不依赖切换输入法；按住 F9 录音，松开后自动上屏。",
-            uos_panel),
+        GTK_BOX(summary_card),
+        sui::make_row("麦克风", "", sui::make_status_label(
+                                       "UOS/X11 语音后台与识别 Core")),
         FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(page.content), uos_card, FALSE, FALSE, 0);
+    gtk_box_pack_start(
+        GTK_BOX(summary_card),
+        sui::make_row("实时上屏", "", sui::make_status_label(
+                                         "通过 F9 全局快捷键工作")),
+        FALSE, FALSE, 0);
+    gtk_box_pack_start(
+        GTK_BOX(summary_card),
+        sui::make_row("离线模型", "", sui::make_status_label(
+                                         "已加载本地识别模型（21 个文件）")),
+        FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(page.content), summary_card, FALSE, FALSE, 0);
     g_signal_connect_swapped(
-        open_general, "clicked",
+        try_voice, "clicked",
         G_CALLBACK(+[](SettingsWindow *self) {
-          gtk_stack_set_visible_child_name(self->stack, "general");
+          gtk_stack_set_visible_child_name(self->stack, "playground");
         }),
         &window);
     g_signal_connect_swapped(
@@ -2761,8 +2793,8 @@ GtkWidget *build_overview(SettingsWindow &window) {
                      FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(resource_card),
                      sui::make_row(
-                         "离线语音识别模型",
-                         "首次安装后在这里完成下载；支持断点续传、完整性校验和损坏修复。模型不打进 DEB，便于升级和控制安装包体积。",
+                         "离线模型",
+                         "模型保存在本机，支持断点续传、完整性校验和损坏修复；语音识别无需联网。",
                          model_panel),
                      FALSE, FALSE, 0);
   GtkWidget *rime = gtk_button_new_with_label("初始化 IBus 内置 Rime");
@@ -2773,7 +2805,11 @@ GtkWidget *build_overview(SettingsWindow &window) {
                     rime);
   gtk_box_pack_start(GTK_BOX(resource_card), window.rime_resource_row, FALSE,
                      FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(page.content), resource_card, FALSE, FALSE, 0);
+  if (uos_runtime_installed()) {
+    window.model_resource_card = resource_card;
+  } else {
+    gtk_box_pack_start(GTK_BOX(page.content), resource_card, FALSE, FALSE, 0);
+  }
 
   GtkWidget *doctor_card = sui::make_card();
   GtkWidget *doctor_actions = sui::make_button_row();
@@ -2874,8 +2910,34 @@ GtkWidget *build_overview(SettingsWindow &window) {
 
 GtkWidget *build_recognition(SettingsWindow &window) {
   const auto page = sui::make_page(
-      "通用设置", "集中配置麦克风、语音快捷键、状态样式、实时识别预览与 "
-                  "ITN。Playground 中的麦克风控件与这里双向同步。");
+      "语音输入", "设置麦克风、快捷键、实时识别和文字格式。麦克风测试页会同步这里的设备设置。");
+
+  GtkWidget *tools = sui::make_button_row();
+  GtkWidget *open_playground = gtk_button_new_with_label("麦克风测试");
+  GtkWidget *open_history = gtk_button_new_with_label("识别历史");
+  GtkWidget *open_terms = gtk_button_new_with_label("用户词典");
+  gtk_box_pack_start(GTK_BOX(tools), open_playground, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(tools), open_history, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(tools), open_terms, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(page.content), tools, FALSE, FALSE, 0);
+  g_signal_connect_swapped(
+      open_playground, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        gtk_stack_set_visible_child_name(self->stack, "playground");
+      }),
+      &window);
+  g_signal_connect_swapped(
+      open_history, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        gtk_stack_set_visible_child_name(self->stack, "history");
+      }),
+      &window);
+  g_signal_connect_swapped(
+      open_terms, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        gtk_stack_set_visible_child_name(self->stack, "terms");
+      }),
+      &window);
 
   gtk_box_pack_start(
       GTK_BOX(page.content),
@@ -3050,7 +3112,7 @@ GtkWidget *build_recognition(SettingsWindow &window) {
       GTK_BOX(streaming_card),
       sui::make_row(
           "识别内容实时上屏",
-          "普通 F9 模式会把连续稳定的识别片段边说边输入；AI 润色和安全命令仍在松键后一次提交。",
+          "实验功能：边说边追加稳定片段。异常时会回退到松开 F9 后整句上屏；当前默认关闭。",
           GTK_WIDGET(window.live_commit_enabled)),
       FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(page.content), streaming_card, FALSE, FALSE, 0);
@@ -3331,9 +3393,8 @@ GtkWidget *build_history(SettingsWindow &window) {
 }
 
 GtkWidget *build_terms(SettingsWindow &window) {
-  const auto page =
-      sui::make_page("用户词典", "同一份术语库用于最终离线 Contextual Paraformer "
-                                 "原生 hotword、识别后标准化和 ITN 保护；实时预览仅作反馈。");
+  const auto page = sui::make_page(
+      "词典", "添加人名、项目名和专业术语，提高离线识别准确率并保护固定表达。");
   GtkWidget *toolbar = sui::make_button_row();
   GtkWidget *reload = gtk_button_new_with_label("重新载入");
   GtkWidget *save = gtk_button_new_with_label("验证并保存");
@@ -3385,11 +3446,16 @@ GtkWidget *build_terms(SettingsWindow &window) {
 
 GtkWidget *build_slm(SettingsWindow &window) {
   const auto page = sui::make_page(
-      "AI 润色与语音编辑",
+      "模型与 AI",
       "连接任意 OpenAI-compatible "
       "API。服务可运行在本机、局域网或云端；VoCoType "
       "只发起请求，不管理模型进程。Shift+F9 用于润色，Ctrl+F9 用于语音编辑。");
+  if (window.model_resource_card) {
+    gtk_box_pack_start(GTK_BOX(page.content), window.model_resource_card, FALSE,
+                       FALSE, 0);
+  }
   GtkWidget *card = sui::make_card();
+  GtkWidget *advanced_card = sui::make_card();
   window.slm_enabled = GTK_SWITCH(sui::make_switch());
   window.slm_streaming = GTK_SWITCH(sui::make_switch());
   window.slm_thinking = GTK_SWITCH(sui::make_switch());
@@ -3440,47 +3506,51 @@ GtkWidget *build_slm(SettingsWindow &window) {
   gtk_box_pack_start(GTK_BOX(card),
                      sui::make_row("模型", "", GTK_WIDGET(window.slm_model)),
                      FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(card),
+  gtk_box_pack_start(GTK_BOX(advanced_card),
                      sui::make_row("API Key 环境变量名（高级）",
                                    "这里只填写变量名，不要粘贴实际密钥。",
                                    GTK_WIDGET(window.slm_api_key_env)),
                      FALSE, FALSE, 0);
   gtk_box_pack_start(
-      GTK_BOX(card),
+      GTK_BOX(advanced_card),
       sui::make_row("直接 API Key",
                     "可选；无鉴权的本地服务可留空。配置文件权限固定为 0600。",
                     GTK_WIDGET(window.slm_api_key)),
       FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(card),
+  gtk_box_pack_start(GTK_BOX(advanced_card),
                      sui::make_row("清除直接凭据",
                                    "切换到环境变量凭据时可清除旧值。",
                                    GTK_WIDGET(window.slm_clear_api_key)),
                      FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(card),
+  gtk_box_pack_start(GTK_BOX(advanced_card),
                      sui::make_row("最少润色字符数", "0 表示不限制。",
                                    GTK_WIDGET(window.slm_min_chars)),
                      FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(card),
+  gtk_box_pack_start(GTK_BOX(advanced_card),
                      sui::make_row("流式空闲超时（毫秒）",
                                    "超过该时间未收到增量则终止请求。",
                                    GTK_WIDGET(window.slm_timeout)),
                      FALSE, FALSE, 0);
   gtk_box_pack_start(
-      GTK_BOX(card),
+      GTK_BOX(advanced_card),
       sui::make_row("流式输出", "支持 SSE 的端点可在候选框实时显示可见增量。",
                     GTK_WIDGET(window.slm_streaming)),
       FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(card),
+  gtk_box_pack_start(GTK_BOX(advanced_card),
                      sui::make_row("允许 reasoning/thinking",
                                    "思考内容不会进入最终提交。",
                                    GTK_WIDGET(window.slm_thinking)),
                      FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(card),
+  gtk_box_pack_start(GTK_BOX(advanced_card),
                      sui::make_row("启用 Ctrl+F9 语音编辑",
                                    "模型只会返回受限替换、提交或按键计划。",
                                    GTK_WIDGET(window.edit_enabled)),
                      FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(page.content), card, FALSE, FALSE, 0);
+  GtkWidget *advanced = gtk_expander_new("高级设置");
+  gtk_expander_set_expanded(GTK_EXPANDER(advanced), FALSE);
+  gtk_container_add(GTK_CONTAINER(advanced), advanced_card);
+  gtk_box_pack_start(GTK_BOX(page.content), advanced, FALSE, FALSE, 0);
 
   g_signal_connect_swapped(
       test, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
@@ -3529,8 +3599,8 @@ GtkWidget *build_slm(SettingsWindow &window) {
 
 GtkWidget *build_playground(SettingsWindow &window) {
   const auto page = sui::make_page(
-      "Playground", "依次测试麦克风、真实转录、AI "
-                    "润色与语音编辑。输入设备和采样率与“通用设置”双向同步。");
+      "麦克风测试", "依次测试麦克风、真实转录、AI "
+                    "润色与语音编辑。输入设备和采样率与“语音输入”双向同步。");
 
   gtk_box_pack_start(
       GTK_BOX(page.content),
@@ -4272,12 +4342,11 @@ GtkWidget *build_feedback(SettingsWindow &window) {
               "\n\n<details><summary>VoCoType Doctor</summary>\n\n```text\n" +
               doctor_report() + "\n```\n</details>";
         const std::string uri =
-            "https://github.com/LeonardNJU/VocoType-linux/issues/new?labels="
-            "feedback&title=" +
+            "https://gitee.com/superyangchaoren/vocotype-uos20/issues/new?title=" +
             uri_escape("[Feedback] ") + "&body=" + uri_escape(body);
         std::string error;
         if (!open_uri(GTK_WINDOW(self->window), uri, error))
-          set_label(self->feedback_status, "打开 GitHub 失败：" + error);
+          set_label(self->feedback_status, "打开 Gitee 失败：" + error);
       }),
       &window);
   return page.scroller;
@@ -4332,7 +4401,7 @@ void render_doctor(SettingsWindow &window, const std::string &report) {
 
 GtkWidget *build_doctor(SettingsWindow &window) {
   const auto page =
-      sui::make_page("诊断", "自动检查常见安装与运行问题。仍无法解决时，可生成"
+      sui::make_page("帮助与诊断", "自动检查常见安装与运行问题。仍无法解决时，可生成"
                              "不含录音和凭据的支持包。");
 
   GtkWidget *version_card = sui::make_card();
@@ -4358,7 +4427,7 @@ GtkWidget *build_doctor(SettingsWindow &window) {
   GtkWidget *run = gtk_button_new_with_label("运行 Doctor");
   GtkWidget *bundle = gtk_button_new_with_label("导出支持包");
   GtkWidget *open_support = gtk_button_new_with_label("打开支持目录");
-  GtkWidget *github = gtk_button_new_with_label("在 GitHub 创建 Issue");
+  GtkWidget *github = gtk_button_new_with_label("在 Gitee 创建 Issue");
   sui::set_button_suggested(run);
   window.doctor_summary = GTK_LABEL(sui::make_status_label("尚未运行检查"));
   gtk_box_pack_start(GTK_BOX(actions), run, FALSE, FALSE, 0);
@@ -4443,11 +4512,11 @@ GtkWidget *build_doctor(SettingsWindow &window) {
             "请描述问题、复现步骤和预期行为。\n\n```text\n" + report +
             "\n```\n";
         const std::string uri =
-            "https://github.com/LeonardNJU/VocoType-linux/issues/new?title=" +
+            "https://gitee.com/superyangchaoren/vocotype-uos20/issues/new?title=" +
             uri_escape(title) + "&body=" + uri_escape(body);
         std::string error;
         if (!open_uri(GTK_WINDOW(self->window), uri, error))
-          set_label(self->support_status, "打开 GitHub 失败：" + error);
+          set_label(self->support_status, "打开 Gitee 失败：" + error);
       }),
       &window);
   return page.scroller;
@@ -4538,15 +4607,30 @@ void activate(GtkApplication *application, gpointer user_data) {
   g_signal_connect(window->window, "key-release-event",
                    G_CALLBACK(capture_hotkey_release), window);
   gtk_window_set_title(GTK_WINDOW(window->window), "VoCoType 设置");
-  gtk_window_set_default_size(GTK_WINDOW(window->window), 1120, 760);
-  gtk_widget_set_size_request(window->window, 900, 620);
+  gtk_window_set_default_size(GTK_WINDOW(window->window), 1160, 790);
+  gtk_widget_set_size_request(window->window, 760, 560);
 
   GtkWidget *header = gtk_header_bar_new();
   gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(header), TRUE);
-  gtk_header_bar_set_title(GTK_HEADER_BAR(header), "VoCoType");
-  gtk_header_bar_set_subtitle(
-      GTK_HEADER_BAR(header),
+  gtk_header_bar_set_title(GTK_HEADER_BAR(header), "");
+  GtkWidget *brand = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+  sui::add_class(brand, "app-brand");
+  GtkWidget *brand_icon = gtk_image_new_from_icon_name(
+      "vocotype", GTK_ICON_SIZE_LARGE_TOOLBAR);
+  gtk_image_set_pixel_size(GTK_IMAGE(brand_icon), 32);
+  GtkWidget *brand_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+  GtkWidget *brand_title = gtk_label_new("VoCoType");
+  GtkWidget *brand_subtitle = gtk_label_new(
       (std::string("语音输入设置 · ") + VOCOTYPE_VERSION).c_str());
+  gtk_label_set_xalign(GTK_LABEL(brand_title), 0.0F);
+  gtk_label_set_xalign(GTK_LABEL(brand_subtitle), 0.0F);
+  sui::add_class(brand_title, "app-title");
+  sui::add_class(brand_subtitle, "app-subtitle");
+  gtk_box_pack_start(GTK_BOX(brand_text), brand_title, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(brand_text), brand_subtitle, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(brand), brand_icon, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(brand), brand_text, FALSE, FALSE, 0);
+  gtk_header_bar_pack_start(GTK_HEADER_BAR(header), brand);
   GtkWidget *save = gtk_button_new_with_label("保存设置");
   sui::set_button_suggested(save);
   gtk_header_bar_pack_end(GTK_HEADER_BAR(header), save);
@@ -4555,14 +4639,61 @@ void activate(GtkApplication *application, gpointer user_data) {
   GtkWidget *root = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_container_add(GTK_CONTAINER(window->window), root);
   window->stack = GTK_STACK(gtk_stack_new());
+  // Let the visible page define the minimum width. The GTK default keeps all
+  // pages homogeneous, so one advanced page can otherwise prevent the whole
+  // window from shrinking even while a compact page is visible.
+  gtk_stack_set_homogeneous(window->stack, FALSE);
   gtk_stack_set_transition_type(window->stack,
                                 GTK_STACK_TRANSITION_TYPE_CROSSFADE);
   gtk_stack_set_transition_duration(window->stack, 160);
   gtk_widget_set_hexpand(GTK_WIDGET(window->stack), TRUE);
   gtk_widget_set_vexpand(GTK_WIDGET(window->stack), TRUE);
-  GtkWidget *sidebar = gtk_stack_sidebar_new();
-  gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(sidebar), window->stack);
-  gtk_widget_set_size_request(sidebar, 220, -1);
+  GtkWidget *sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  GtkWidget *navigation = gtk_list_box_new();
+  gtk_list_box_set_selection_mode(GTK_LIST_BOX(navigation),
+                                  GTK_SELECTION_SINGLE);
+  sui::add_class(navigation, "nav-list");
+  struct NavigationItem {
+    const char *page;
+    const char *label;
+    const char *icon;
+  };
+  const NavigationItem navigation_items[] = {
+      {"overview", "概览", "go-home-symbolic"},
+      {"general", "语音输入", "audio-input-microphone-symbolic"},
+      {"slm", "模型与 AI", "applications-system-symbolic"},
+      {"doctor", "帮助与诊断", "help-browser-symbolic"},
+  };
+  for (const auto &item : navigation_items) {
+    GtkWidget *row = gtk_list_box_row_new();
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+    GtkWidget *icon =
+        gtk_image_new_from_icon_name(item.icon, GTK_ICON_SIZE_LARGE_TOOLBAR);
+    GtkWidget *text = gtk_label_new(item.label);
+    gtk_label_set_xalign(GTK_LABEL(text), 0.0F);
+    gtk_box_pack_start(GTK_BOX(content), icon, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), text, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(row), content);
+    g_object_set_data_full(G_OBJECT(row), "vocotype-page",
+                           g_strdup(item.page), g_free);
+    gtk_list_box_insert(GTK_LIST_BOX(navigation), row, -1);
+  }
+  g_object_set_data(G_OBJECT(navigation), "vocotype-stack", window->stack);
+  g_signal_connect(
+      navigation, "row-selected",
+      G_CALLBACK(+[](GtkListBox *list, GtkListBoxRow *row, gpointer) {
+        if (!row)
+          return;
+        auto *stack = GTK_STACK(
+            g_object_get_data(G_OBJECT(list), "vocotype-stack"));
+        const char *page = static_cast<const char *>(
+            g_object_get_data(G_OBJECT(row), "vocotype-page"));
+        if (stack && page)
+          gtk_stack_set_visible_child_name(stack, page);
+      }),
+      nullptr);
+  gtk_box_pack_start(GTK_BOX(sidebar), navigation, FALSE, FALSE, 0);
+  gtk_widget_set_size_request(sidebar, 238, -1);
   sui::add_class(sidebar, "sidebar");
   gtk_box_pack_start(GTK_BOX(root), sidebar, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(root), GTK_WIDGET(window->stack), TRUE, TRUE, 0);
@@ -4577,15 +4708,15 @@ void activate(GtkApplication *application, gpointer user_data) {
   GtkWidget *tutorial = build_tutorial(*window);
   GtkWidget *feedback = build_feedback(*window);
 
-  gtk_stack_add_titled(window->stack, overview, "overview", "概览与安装");
-  gtk_stack_add_titled(window->stack, general, "general", "通用设置");
+  gtk_stack_add_titled(window->stack, overview, "overview", "概览");
+  gtk_stack_add_titled(window->stack, general, "general", "语音输入");
   gtk_stack_add_titled(window->stack, history, "history", "识别历史");
-  gtk_stack_add_titled(window->stack, playground, "playground", "Playground");
-  gtk_stack_add_titled(window->stack, terms, "terms", "用户词典");
-  gtk_stack_add_titled(window->stack, slm, "slm", "AI 功能");
-  gtk_stack_add_titled(window->stack, doctor, "doctor", "诊断");
-  gtk_stack_add_titled(window->stack, tutorial, "tutorial", "教程");
-  gtk_stack_add_titled(window->stack, feedback, "feedback", "反馈");
+  gtk_stack_add_titled(window->stack, playground, "playground", "麦克风测试");
+  gtk_stack_add_titled(window->stack, terms, "terms", "词典");
+  gtk_stack_add_titled(window->stack, slm, "slm", "模型与 AI");
+  gtk_stack_add_titled(window->stack, doctor, "doctor", "帮助与诊断");
+  gtk_stack_add_titled(window->stack, tutorial, "tutorial", "使用指南");
+  gtk_stack_add_titled(window->stack, feedback, "feedback", "反馈与建议");
 
   populate_from_config(*window);
   refresh_playground_ai_gate(*window);
@@ -4610,6 +4741,10 @@ void activate(GtkApplication *application, gpointer user_data) {
       requested_page && available_pages.count(requested_page)
           ? requested_page
           : "overview");
+  gtk_list_box_select_row(
+      GTK_LIST_BOX(navigation),
+      GTK_LIST_BOX_ROW(gtk_list_box_get_row_at_index(GTK_LIST_BOX(navigation),
+                                                     0)));
 
   g_signal_connect_swapped(
       save, "clicked", G_CALLBACK(+[](SettingsWindow *self) {

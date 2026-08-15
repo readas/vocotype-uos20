@@ -254,7 +254,7 @@ write_default_config() {
   "audio": {"sample_rate": 16000, "block_ms": 20, "device": null, "min_recording_ms": 1000},
   "asr": {"native_enabled": true, "use_vad": false, "use_punc": true, "itn": true},
   "asr_streaming": {"enabled": true, "chunk_size": [5, 10, 5]},
-  "normalization": {"enabled": true, "compact_dates": true, "compact_times": true, "compact_distances": true, "currency_symbols": true},
+  "normalization": {"enabled": true, "preserve_small_quantities": true, "compact_dates": true, "compact_times": true, "compact_distances": true, "currency_symbols": true},
   "slm": {"enabled": false, "endpoint": "http://127.0.0.1:18080/v1/chat/completions", "model": "Qwen/Qwen3.5-0.8B", "timeout_ms": 20000, "remote_stream": true, "min_chars": 8, "max_tokens": 128, "enable_thinking": false, "edit_enabled": true, "edit_max_tokens": 1024}
 }
 JSON

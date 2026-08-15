@@ -19,6 +19,7 @@ struct ServerConfig {
 
 struct NormalizationConfig {
   bool enabled = true;
+  bool preserve_small_quantities = true;
   bool compact_dates = true;
   bool compact_times = true;
   bool compact_distances = true;

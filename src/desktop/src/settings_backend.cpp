@@ -79,6 +79,26 @@ std::string default_terms_content() {
   return "# VoCoType-linux 用户词典\nterms: []\nprotect: []\n";
 }
 
+constexpr std::size_t kDefaultFreeTermLimit = 20U;
+
+bool development_license_enabled() {
+  const char *value = std::getenv("VOCOTYPE_LICENSE_DEVELOPMENT_UNLOCK");
+  return value != nullptr && std::string(value) == "1";
+}
+
+std::size_t free_term_limit() {
+  const char *value = std::getenv("VOCOTYPE_FREE_TERM_LIMIT");
+  if (value == nullptr || *value == '\0')
+    return kDefaultFreeTermLimit;
+  try {
+    const auto parsed = std::stoull(value);
+    return parsed > 0U ? static_cast<std::size_t>(parsed)
+                       : kDefaultFreeTermLimit;
+  } catch (const std::exception &) {
+    return kDefaultFreeTermLimit;
+  }
+}
+
 std::string yaml_scalar(const std::string &raw) {
   const std::string value = trim_dictionary_value(raw);
   if (value.empty())
@@ -200,6 +220,79 @@ normalized_aliases(const std::vector<std::string> &aliases,
     result.push_back(alias);
   }
   return result;
+}
+
+std::string serialize_terms(const vocotype::common::TermsDocument &document) {
+  std::string content =
+      "# VoCoType 用户词典（由图形界面维护）\n"
+      "# 可在设置中导入、导出；高级用户仍可直接编辑本文件。\n"
+      "terms:";
+  if (document.terms.empty()) {
+    content += " []\n";
+  } else {
+    content += "\n";
+    for (const auto &term : document.terms) {
+      content += "  - canonical: " + yaml_scalar(term.canonical) + "\n";
+      if (term.aliases.empty()) {
+        content += "    aliases: []\n";
+      } else {
+        content += "    aliases:\n";
+        for (const auto &alias : term.aliases)
+          content += "      - " + yaml_scalar(alias) + "\n";
+      }
+      if (term.hotwords.empty()) {
+        content += "    hotword: false\n";
+      } else if (term.hotwords.size() == 1U &&
+                 term.hotwords.front() == term.canonical) {
+        content += "    hotword: true\n";
+      } else {
+        content += "    hotwords:\n";
+        for (const auto &hotword : term.hotwords)
+          content += "      - " + yaml_scalar(hotword) + "\n";
+      }
+      content += std::string("    protect: ") +
+                 (term.protect ? "true\n" : "false\n");
+    }
+  }
+  content += "protect:";
+  if (document.protected_phrases.empty()) {
+    content += " []\n";
+  } else {
+    content += "\n";
+    for (const auto &phrase : document.protected_phrases)
+      content += "  - " + yaml_scalar(phrase) + "\n";
+  }
+  return content;
+}
+
+Json entitlement_for(std::size_t term_count) {
+  const bool activated = development_license_enabled();
+  const std::size_t limit = activated ? 0U : free_term_limit();
+  return {{"activated", activated},
+          {"plan", activated ? "development" : "free"},
+          {"term_limit", limit},
+          {"term_count", term_count},
+          {"remaining", limit == 0U || term_count >= limit
+                            ? 0U
+                            : limit - term_count},
+          {"activation_interface", 1},
+          {"provider_configured",
+           std::getenv("VOCOTYPE_ACTIVATION_ENDPOINT") != nullptr}};
+}
+
+void enforce_term_quota(std::size_t term_count) {
+  const Json entitlement = entitlement_for(term_count);
+  const auto limit = entitlement.value("term_limit", 0U);
+  if (limit > 0U && term_count >= limit)
+    throw std::runtime_error("免费版最多可添加 " + std::to_string(limit) +
+                             " 个术语；激活后可继续添加");
+}
+
+vocotype::common::TermsDocument load_terms_document() {
+  std::string content = read_file(terms_path());
+  if (trim_dictionary_value(content).empty())
+    content = default_terms_content();
+  return vocotype::common::parse_terms_yaml_content(content);
 }
 
 Json save_terms_content(const std::string &content) {
@@ -458,6 +551,25 @@ Json test_ai() {
 
 std::string load_terms() { return read_file(terms_path()); }
 
+Json terms_snapshot() {
+  try {
+    const auto document = load_terms_document();
+    Json terms = Json::array();
+    for (const auto &term : document.terms) {
+      terms.push_back({{"canonical", term.canonical},
+                       {"aliases", term.aliases},
+                       {"hotword", !term.hotwords.empty()},
+                       {"protect", term.protect}});
+    }
+    return {{"success", true},
+            {"terms", terms},
+            {"protected_phrases", document.protected_phrases},
+            {"entitlement", entitlement_for(document.terms.size())}};
+  } catch (const std::exception &error) {
+    return {{"success", false}, {"error", error.what()}};
+  }
+}
+
 Json validate_and_save_terms(const std::string &content) {
   try {
     return save_terms_content(content);
@@ -482,6 +594,7 @@ Json append_term(const std::string &canonical_raw,
         });
     if (duplicate != current.terms.end())
       return {{"success", false}, {"error", "该标准词已存在"}};
+    enforce_term_quota(current.terms.size());
 
     const auto aliases = normalized_aliases(aliases_raw, canonical);
     std::string block = "  - canonical: " + canonical_yaml + "\n";
@@ -501,6 +614,60 @@ Json append_term(const std::string &canonical_raw,
     result["hotword"] = hotword;
     result["protect"] = protect;
     return result;
+  } catch (const std::exception &error) {
+    return {{"success", false}, {"error", error.what()}};
+  }
+}
+
+Json update_term(const std::string &original_canonical_raw,
+                 const std::string &canonical_raw,
+                 const std::vector<std::string> &aliases_raw, bool hotword,
+                 bool protect) {
+  try {
+    const std::string original = trim_dictionary_value(original_canonical_raw);
+    const std::string canonical = trim_dictionary_value(canonical_raw);
+    (void)yaml_scalar(canonical);
+    auto document = load_terms_document();
+    auto found = std::find_if(document.terms.begin(), document.terms.end(),
+                              [&](const auto &term) {
+                                return term.canonical == original;
+                              });
+    if (found == document.terms.end())
+      return {{"success", false}, {"error", "找不到要编辑的术语"}};
+    const auto duplicate =
+        std::find_if(document.terms.begin(), document.terms.end(),
+                     [&](const auto &term) {
+                       return &term != &*found && term.canonical == canonical;
+                     });
+    if (duplicate != document.terms.end())
+      return {{"success", false}, {"error", "该标准词已存在"}};
+    found->canonical = canonical;
+    found->aliases = normalized_aliases(aliases_raw, canonical);
+    found->hotwords = hotword ? std::vector<std::string>{canonical}
+                              : std::vector<std::string>{};
+    found->protect = protect;
+    Json result = save_terms_content(serialize_terms(document));
+    result["canonical"] = canonical;
+    return result;
+  } catch (const std::exception &error) {
+    return {{"success", false}, {"error", error.what()}};
+  }
+}
+
+Json remove_term(const std::string &canonical_raw) {
+  try {
+    const std::string canonical = trim_dictionary_value(canonical_raw);
+    auto document = load_terms_document();
+    const auto before = document.terms.size();
+    document.terms.erase(
+        std::remove_if(document.terms.begin(), document.terms.end(),
+                       [&](const auto &term) {
+                         return term.canonical == canonical;
+                       }),
+        document.terms.end());
+    if (document.terms.size() == before)
+      return {{"success", false}, {"error", "找不到要删除的术语"}};
+    return save_terms_content(serialize_terms(document));
   } catch (const std::exception &error) {
     return {{"success", false}, {"error", error.what()}};
   }
@@ -527,6 +694,23 @@ Json append_protected_phrase(const std::string &phrase_raw) {
   }
 }
 
+Json remove_protected_phrase(const std::string &phrase_raw) {
+  try {
+    const std::string phrase = trim_dictionary_value(phrase_raw);
+    auto document = load_terms_document();
+    const auto before = document.protected_phrases.size();
+    document.protected_phrases.erase(
+        std::remove(document.protected_phrases.begin(),
+                    document.protected_phrases.end(), phrase),
+        document.protected_phrases.end());
+    if (document.protected_phrases.size() == before)
+      return {{"success", false}, {"error", "找不到要删除的保护短语"}};
+    return save_terms_content(serialize_terms(document));
+  } catch (const std::exception &error) {
+    return {{"success", false}, {"error", error.what()}};
+  }
+}
+
 Json import_terms(const std::filesystem::path &path) {
   try {
     if (!std::filesystem::is_regular_file(path))
@@ -534,12 +718,51 @@ Json import_terms(const std::filesystem::path &path) {
     const std::string content = read_file(path);
     if (trim_dictionary_value(content).empty())
       throw std::runtime_error("所选词典为空");
+    const auto document = vocotype::common::parse_terms_yaml_content(content);
+    const Json entitlement = entitlement_for(0U);
+    const auto limit = entitlement.value("term_limit", 0U);
+    if (limit > 0U && document.terms.size() > limit)
+      throw std::runtime_error("导入文件包含 " +
+                               std::to_string(document.terms.size()) +
+                               " 个术语，超过免费版上限 " +
+                               std::to_string(limit));
     Json result = save_terms_content(content);
     result["source"] = path.string();
     return result;
   } catch (const std::exception &error) {
     return {{"success", false}, {"error", error.what()}};
   }
+}
+
+Json license_status() {
+  try {
+    return entitlement_for(load_terms_document().terms.size());
+  } catch (const std::exception &error) {
+    return {{"activated", development_license_enabled()},
+            {"plan", development_license_enabled() ? "development" : "free"},
+            {"term_limit", development_license_enabled() ? 0U
+                                                          : free_term_limit()},
+            {"error", error.what()},
+            {"activation_interface", 1}};
+  }
+}
+
+Json activate_license(const std::string &serial_raw, bool online_activation) {
+  const std::string serial = trim_dictionary_value(serial_raw);
+  if (serial.empty())
+    return {{"success", false}, {"error", "请输入序列号"}};
+  const char *endpoint = std::getenv("VOCOTYPE_ACTIVATION_ENDPOINT");
+  if (endpoint == nullptr || *endpoint == '\0') {
+    return {{"success", false},
+            {"error", "激活服务尚未配置；词典功能可继续按免费额度使用"},
+            {"mode", online_activation ? "online" : "serial"},
+            {"activation_interface", 1}};
+  }
+  return {{"success", false},
+          {"error", "激活提供商接口已预留，签名许可证交换尚未启用"},
+          {"endpoint", endpoint},
+          {"mode", online_activation ? "online" : "serial"},
+          {"activation_interface", 1}};
 }
 
 Json reload_terms() {

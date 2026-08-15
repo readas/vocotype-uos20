@@ -124,6 +124,9 @@ Json CoreDispatcher::dispatch(const Json &request) const {
       const auto &value = request["normalization"];
       NormalizationConfig config = config_.normalization;
       config.enabled = bool_value_or(value, "enabled", config.enabled);
+      config.preserve_small_quantities = bool_value_or(
+          value, "preserve_small_quantities",
+          config.preserve_small_quantities);
       config.compact_dates =
           bool_value_or(value, "compact_dates", config.compact_dates);
       config.compact_times =

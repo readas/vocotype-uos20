@@ -370,6 +370,9 @@ void test_text_normalizer() {
     require(normalizer.normalize("系统还有二百五十六台机器") ==
                 "系统还有256台机器",
             "native quantity ITN failed");
+    require(normalizer.normalize("我有一个方案、两个问题和三台机器") ==
+                "我有一个方案、两个问题和三台机器",
+            "small conversational quantities should remain Chinese");
     require(normalizer.normalize("下午三点二十分开会") == "15:20开会",
             "native compact time failed");
     require(normalizer.normalize("二零二六年五月十一号") == "2026/05/11",
@@ -389,6 +392,13 @@ void test_text_normalizer() {
     TextNormalizer no_itn(disabled);
     require(no_itn.normalize("二百五十六台") == "二百五十六台",
             "normalization master switch was ignored");
+
+    vocotype::core::NormalizationConfig numeric_small;
+    numeric_small.preserve_small_quantities = false;
+    TextNormalizer convert_small(numeric_small);
+    require(convert_small.normalize("两个问题和三台机器") ==
+                "2个问题和3台机器",
+            "small quantity conversion opt-in was ignored");
 
     {
       std::ofstream output(terms);
@@ -426,8 +436,9 @@ protect:
     require(normalizer.normalize("hundred meter plan有二百五十六台机器") ==
                 "一百米计划有256台机器",
             "term protection did not survive ITN");
-    require(normalizer.normalize("三体问题有三个变量") == "三体问题有3个变量",
-            "explicit term protection covered adjacent count");
+    require(normalizer.normalize("三体问题有三个变量") ==
+                "三体问题有三个变量",
+            "protected phrase should preserve adjacent conversational count");
     require(normalizer.build_native_hotwords("VoCoType Ghostty") ==
                 "README Ghostty VoCoType",
             "native term hotword filtering or deduplication failed");

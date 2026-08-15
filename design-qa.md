@@ -1,44 +1,48 @@
-# VoCoType UOS Settings Design QA
+# User Dictionary Design QA
 
-- source visual truth: `/var/folders/8v/5vn6nx7s75v5ng61pwl2k8fh0000gn/T/codex-clipboard-29ab85ef-9d5b-4372-942f-25e427aeb0c5.png`
-- implementation screenshot: `/Users/alex/Documents/语音输入法vocotype/ui-audit/2026-08-14-settings-redesign/23-overview-qa-final.png`
-- compact screenshot: `/Users/alex/Documents/语音输入法vocotype/ui-audit/2026-08-14-settings-redesign/25-general-900-final5.png`
-- combined comparison: `/Users/alex/Documents/语音输入法vocotype/ui-audit/2026-08-14-settings-redesign/26-final-reference-comparison.png`
-- viewport: 1160 x 790 GTK client/window target; compact validation at 900 x 700
-- pixels and density: source 1450 x 1092; implementation capture 1168 x 828 including UOS window decoration; compact capture 908 x 738 including decoration; desktop density 1x. Both comparison panels were proportionally resized and centered into 720 x 560 canvases before side-by-side inspection.
-- state: UOS Desktop 20, X11, Fcitx 4 independent daemon, light theme, overview selected; compact evidence uses voice-input selected.
+- Source visual truth: `/Users/alex/.codex/generated_images/019eec7a-6940-7800-b576-51bb8f41ecbf/exec-d5ef9fb9-ef1e-4998-9f14-79bc47f33f82.png`
+- Implementation screenshot: `/Users/alex/Documents/语音输入法vocotype/ui-audit/2026-08-15-user-dictionary-structured/10-final-1180.png`
+- Combined comparison: `/Users/alex/Documents/语音输入法vocotype/ui-audit/2026-08-15-user-dictionary-structured/11-comparison-1180.png`
+- Responsive evidence: `/Users/alex/Documents/语音输入法vocotype/ui-audit/2026-08-15-user-dictionary-structured/08-final-qa.png`
+- Source pixels: 1504 x 1024
+- Implementation pixels / GTK window: 1180 x 804, X11 density determined by the UOS desktop session
+- Responsive GTK window checked at: 1000 x 760
+- State: user dictionary, first term selected, free entitlement, light theme
 
-## Full-view comparison evidence
+## Full-view comparison
 
-The final side-by-side comparison confirms the same four-item information architecture, white/light-gray surface system, pale-blue selected navigation with dark-blue text, green ready state, blue primary action, bordered grouped rows, and runtime summary. The native implementation keeps a visible Save action because settings are not auto-applied; this is an intentional functional difference from the reference menu affordance.
+The implementation keeps the selected master-detail structure, compact toolbar, free quota, activation entry, dictionary/protected-phrase switch, searchable list and structured editor. It intentionally uses the product's existing native GTK typography, sidebar and header rather than reproducing image-generated desktop chrome.
 
-## Focused evidence
+At 1000 px the status columns collapse into one readable two-line status field (`热词：开/关`, `防改写：开/关`). This differs from the wider mock but preserves the meaning without icons, horizontal overflow or hidden actions.
 
-The compact 900 x 700 capture was inspected separately because the source has no compact state. Navigation remains readable, persistent controls stay visible, entries fit the available width, tool actions remain in one consistent row, and page content scrolls vertically without horizontal clipping.
+## Focused comparison
+
+The focused master-detail region was checked in the combined image. Standard spelling, alias entry and state text remain readable. No text shadows, nested cards or ambiguous flame/shield symbols remain. The real dictionary contains two entries, while the mock contains twelve; this is a data difference, not a layout defect.
 
 ## Required fidelity surfaces
 
-- Fonts and typography: one CJK sans-serif stack; 25 px page title, 20 px ready state, 16 px section title, 15 px navigation, 14 px controls/body, and 12-13 px supporting copy. No unexplained large/small control-label drift remains.
-- Spacing and layout rhythm: 238 px sidebar, 26/30 px page inset, 54 px navigation rows, 10 px selected radius, 10 px cards, and consistent 13/15 px row padding.
-- Colors and tokens: white navigation/header/cards, `#f7f9fc` canvas, `#dcecff` selected fill, `#075fb8` selected text, `#2788f5` primary action, and semantic green status.
-- Image and icon fidelity: real installed VoCoType app icon and system symbolic navigation icons are used. The app icon differs from the blue reference icon but is the shipped product asset, so this is an accepted product constraint.
-- Copy and content: labels are Chinese and reduced to the four reference-level destinations. Advanced tools remain reachable from their parent pages.
+- Fonts and typography: native Noto/Source Han CJK stack is consistent with the installed application; headings and body copy remain readable. Long copy wraps instead of forcing the window wider.
+- Spacing and layout: hierarchy matches the mock. The implementation uses a narrower master panel and vertically stacked form fields to support the 1000 px breakpoint.
+- Colors and tokens: existing UOS light surfaces, blue primary actions, gray separators and 6-10 px radii are preserved.
+- Image quality and assets: only the existing application logo and system symbolic navigation icons are used; no generated or placeholder artwork is required for this operational screen.
+- Copy and content: status labels are more explicit than the source mock. Quota, aliases, ASR hotword and rewrite protection descriptions use user-facing Chinese.
 
 ## Comparison history
 
-1. Initial implementation: P1 selected navigation text had insufficient contrast; P1 typography and navigation hierarchy were inconsistent; P1 900 x 700 resize was blocked at 1148 px; P2 overview contained excessive technical cards.
-2. First fix: applied blue-on-pale-blue selection, shared typography and component tokens, but long controls and homogeneous GtkStack sizing still prevented true compact layout.
-3. Second fix: disabled homogeneous stack sizing, constrained long combo/entry content, made rows responsive, reduced primary navigation to four destinations, and moved detailed model management into Model & AI. Post-fix evidence: `23-overview-qa-final.png` and `25-general-900-final5.png`.
-4. Final comparison: no actionable P0/P1/P2 mismatch remains. The installed product icon and explicit Save action are accepted functional/product differences; minor source-to-native density differences are P3.
+1. P1: the first implementation forced a 1284 px minimum window and squeezed right-side labels into vertical text. Fixed by reducing the master minimum width and changing text fields to vertical label/input/help groups.
+2. P2: four status columns clipped at 1000 px. Fixed by replacing them with a two-line text status cell and shorter explicit labels.
+3. Post-fix evidence: `08-final-qa.png` and `10-final-1180.png` show stable 1000/1180 px windows without forced resize or ambiguous icon-only status.
 
-## Interaction and regression checks
+## Remaining polish
 
-- Four primary navigation rows switch pages.
-- Voice Input exposes Microphone Test, Recognition History, and User Dictionary secondary destinations.
-- Model & AI retains offline model management and collapses advanced AI settings.
-- Save, restart, doctor, model validation/download, switches, entries, and compact scrolling remain native interactive controls.
-- Remote CTest: 5/5 passed.
-- `vocotype-uos.service`: active.
-- Stable voice setting preserved: `asr_streaming.live_commit=false`; final auto-paste and clipboard behavior remain unchanged.
+- P3: aliases use a comma-separated native entry instead of removable token chips. The interaction is still structured and validated, but a custom GTK token editor would improve large alias sets.
+- P3: the narrower 1000 px view requires vertical scrolling to reach all editor actions; this is expected responsive behavior and no persistent control is hidden.
+
+## Verification
+
+- GTK page launch and 1000/1180 px resize checked on the real UOS X11 session.
+- Automatic selection populated the editor from the real `terms.yaml`.
+- Add/update/delete, protected phrase removal, import validation and free quota were covered by backend tests.
+- No GTK runtime errors were emitted during capture.
 
 final result: passed

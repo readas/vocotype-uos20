@@ -38,13 +38,26 @@ struct FeedbackRequest {
 [[nodiscard]] Json test_ai();
 
 [[nodiscard]] std::string load_terms();
+[[nodiscard]] Json terms_snapshot();
 [[nodiscard]] Json validate_and_save_terms(const std::string &content);
 [[nodiscard]] Json append_term(const std::string &canonical,
                                const std::vector<std::string> &aliases,
                                bool hotword, bool protect);
+[[nodiscard]] Json update_term(const std::string &original_canonical,
+                               const std::string &canonical,
+                               const std::vector<std::string> &aliases,
+                               bool hotword, bool protect);
+[[nodiscard]] Json remove_term(const std::string &canonical);
 [[nodiscard]] Json append_protected_phrase(const std::string &phrase);
+[[nodiscard]] Json remove_protected_phrase(const std::string &phrase);
 [[nodiscard]] Json import_terms(const std::filesystem::path &path);
 [[nodiscard]] Json reload_terms();
+
+// Activation is intentionally provider-neutral. A future commerce backend can
+// exchange a serial for a signed entitlement without changing the settings UI.
+[[nodiscard]] Json license_status();
+[[nodiscard]] Json activate_license(const std::string &serial,
+                                    bool online_activation);
 
 [[nodiscard]] Json query_latest_release(const std::string &version);
 [[nodiscard]] Json model_status();

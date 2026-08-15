@@ -92,10 +92,45 @@ protect:
   require(!appended_document.terms.back().protect,
           "structured append stores explicit protect=false");
 
+  const auto snapshot = settings::terms_snapshot();
+  require(snapshot.value("success", false), "structured terms snapshot succeeds");
+  require(snapshot["terms"].size() == 2U, "snapshot contains all terms");
+  require(snapshot["entitlement"].value("term_limit", 0U) == 20U,
+          "free entitlement exposes the default term limit");
+
+  const auto updated = settings::update_term(
+      "ChatGPT", "ChatGPT 4o", {"chat gbt", "GPT four o"}, true, true);
+  require(updated.value("success", false), "structured term update succeeds");
+  const auto updated_document = vocotype::common::parse_terms_yaml_content(
+      settings::load_terms());
+  require(updated_document.terms.back().canonical == "ChatGPT 4o",
+          "term update changes canonical spelling");
+  require(updated_document.terms.back().aliases.size() == 2U,
+          "term update stores aliases");
+  require(updated_document.terms.back().protect,
+          "term update stores protection state");
+
+  setenv("VOCOTYPE_FREE_TERM_LIMIT", "2", 1);
+  const auto quota = settings::append_term("Claude", {}, true, true);
+  require(!quota.value("success", true), "free term quota is enforced");
+  unsetenv("VOCOTYPE_FREE_TERM_LIMIT");
+
+  const auto removed = settings::remove_term("ChatGPT 4o");
+  require(removed.value("success", false), "structured term removal succeeds");
+  require(vocotype::common::parse_terms_yaml_content(settings::load_terms())
+              .terms.size() == 1U,
+          "structured term removal updates the dictionary");
+
+  const auto appended_again = settings::append_term(
+      "ChatGPT", {"chat gbt"}, true, false);
+  require(appended_again.value("success", false),
+          "term can be added again after removal");
+  const std::string before_duplicate = settings::load_terms();
+
   const auto duplicate =
       settings::append_term("ChatGPT", {}, true, true);
   require(!duplicate.value("success", true), "duplicate canonical rejected");
-  require(settings::load_terms() == after_append,
+  require(settings::load_terms() == before_duplicate,
           "duplicate canonical does not modify dictionary");
 
   const auto protected_added = settings::append_protected_phrase("三体问题");
@@ -114,6 +149,19 @@ protect:
           "duplicate protected phrase rejected");
   require(settings::load_terms() == after_protect,
           "duplicate protected phrase does not modify dictionary");
+  const auto protected_removed =
+      settings::remove_protected_phrase("三体问题");
+  require(protected_removed.value("success", false),
+          "structured protected phrase removal succeeds");
+  require(vocotype::common::parse_terms_yaml_content(settings::load_terms())
+              .protected_phrases.size() == 1U,
+          "protected phrase removal updates the dictionary");
+
+  const auto activation = settings::activate_license("TEST-SERIAL", true);
+  require(!activation.value("success", true),
+          "unconfigured activation provider fails explicitly");
+  require(activation.value("activation_interface", 0) == 1,
+          "activation interface version is exposed");
 
   const auto imported_path = root / "imported-terms.yaml";
   const std::string imported_terms =

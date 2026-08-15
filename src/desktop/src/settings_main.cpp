@@ -5,6 +5,7 @@
 #include "vocotype/desktop/hotkey.hpp"
 #include "vocotype/desktop/ipc.hpp"
 #include "vocotype/desktop/settings_ui.hpp"
+#include "vocotype/desktop/settings_backend.hpp"
 #include "vocotype/desktop/wav.hpp"
 #ifdef VOCOTYPE_HAVE_RIME
 #include "vocotype/desktop/rime_session.hpp"
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdint>
+#include <cstring>
 #include <ctime>
 #include <dirent.h>
 #include <filesystem>
@@ -121,6 +123,7 @@ struct SettingsWindow {
   GtkSwitch *streaming_enabled = nullptr;
   GtkSwitch *live_commit_enabled = nullptr;
   GtkSwitch *normalization_enabled = nullptr;
+  GtkSwitch *preserve_small_quantities = nullptr;
   GtkSwitch *compact_dates = nullptr;
   GtkSwitch *compact_times = nullptr;
   GtkSwitch *compact_distances = nullptr;
@@ -143,7 +146,20 @@ struct SettingsWindow {
   GtkWidget *fcitx_output_section = nullptr;
   GtkWidget *fcitx_output_card = nullptr;
 
-  GtkTextView *terms = nullptr;
+  GtkListStore *terms_store = nullptr;
+  GtkTreeModelFilter *terms_filter = nullptr;
+  GtkTreeView *terms_list = nullptr;
+  GtkEntry *terms_search = nullptr;
+  GtkEntry *term_canonical = nullptr;
+  GtkEntry *term_aliases = nullptr;
+  GtkSwitch *term_hotword = nullptr;
+  GtkSwitch *term_protect = nullptr;
+  GtkWidget *term_save = nullptr;
+  GtkWidget *term_delete = nullptr;
+  GtkLabel *terms_quota = nullptr;
+  GtkBox *protected_list = nullptr;
+  GtkEntry *protected_entry = nullptr;
+  std::string selected_term;
   GtkLabel *terms_status = nullptr;
 
   GtkBox *history_list = nullptr;
@@ -1029,6 +1045,8 @@ void save_config(SettingsWindow &window) {
   auto &normalization = window.config["normalization"];
   normalization["enabled"] =
       gtk_switch_get_active(window.normalization_enabled) == TRUE;
+  normalization["preserve_small_quantities"] =
+      gtk_switch_get_active(window.preserve_small_quantities) == TRUE;
   normalization["compact_dates"] = gtk_switch_get_active(window.compact_dates) == TRUE;
   normalization["compact_times"] = gtk_switch_get_active(window.compact_times) == TRUE;
   normalization["compact_distances"] =
@@ -2423,6 +2441,9 @@ void populate_from_config(SettingsWindow &window) {
   const auto &normalization = window.config["normalization"];
   gtk_switch_set_active(window.normalization_enabled,
                         json_bool(normalization, "enabled", true));
+  gtk_switch_set_active(
+      window.preserve_small_quantities,
+      json_bool(normalization, "preserve_small_quantities", true));
   gtk_switch_set_active(window.compact_dates,
                         json_bool(normalization, "compact_dates", true));
   gtk_switch_set_active(window.compact_times,
@@ -2483,13 +2504,6 @@ void populate_from_config(SettingsWindow &window) {
                                      framework == "ibus" ? "ibus" : "fcitx5");
 
   refresh_devices(window);
-  std::string terms = file_text(vocotype::desktop::terms_path());
-  if (terms.empty())
-    terms =
-        "# VoCoType 统一术语库\nterms:\n  - canonical: Ghostty\n    "
-        "aliases: [鬼斯提, 格斯提]\n    hotword: true\n    protect: true\n\n"
-        "protect:\n  - 三体问题\n  - 一加手机\n";
-  set_text(window.terms, terms);
   refresh_overview(window);
 }
 
@@ -3156,6 +3170,7 @@ GtkWidget *build_recognition(SettingsWindow &window) {
                      FALSE, FALSE, 0);
   GtkWidget *itn_card = sui::make_card();
   window.normalization_enabled = GTK_SWITCH(sui::make_switch());
+  window.preserve_small_quantities = GTK_SWITCH(sui::make_switch());
   window.compact_dates = GTK_SWITCH(sui::make_switch());
   window.compact_times = GTK_SWITCH(sui::make_switch());
   window.compact_distances = GTK_SWITCH(sui::make_switch());
@@ -3165,6 +3180,13 @@ GtkWidget *build_recognition(SettingsWindow &window) {
                                    "关闭后保留用户词典替换，但不改写中文数字。",
                                    GTK_WIDGET(window.normalization_enabled)),
                      FALSE, FALSE, 0);
+  gtk_box_pack_start(
+      GTK_BOX(itn_card),
+      sui::make_row(
+          "保留口语中的小数量",
+          "默认保留“一个、两个、三台”等自然表达；日期、时间、金额和较大数量仍会转换。",
+          GTK_WIDGET(window.preserve_small_quantities)),
+      FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(itn_card),
                      sui::make_row("紧凑日期",
                                    "例如：二零二六年五月十一号 → 2026/05/11",
@@ -3276,6 +3298,8 @@ GtkWidget *build_recognition(SettingsWindow &window) {
         throw std::runtime_error("Core 未启动");
       const Json normalization{
           {"enabled", gtk_switch_get_active(self->normalization_enabled) == TRUE},
+          {"preserve_small_quantities",
+           gtk_switch_get_active(self->preserve_small_quantities) == TRUE},
           {"compact_dates", gtk_switch_get_active(self->compact_dates) == TRUE},
           {"compact_times", gtk_switch_get_active(self->compact_times) == TRUE},
           {"compact_distances", gtk_switch_get_active(self->compact_distances) == TRUE},
@@ -3424,55 +3448,574 @@ GtkWidget *build_history(SettingsWindow &window) {
   return page.scroller;
 }
 
+enum TermColumns {
+  kTermCanonical,
+  kTermAliasCount,
+  kTermHotwordText,
+  kTermProtectText,
+  kTermAliases,
+  kTermHotword,
+  kTermProtect,
+  kTermColumnCount,
+};
+
+std::vector<std::string> split_aliases(const std::string &text) {
+  std::vector<std::string> result;
+  std::string current;
+  const auto flush = [&] {
+    const auto first = current.find_first_not_of(" \t\r\n");
+    const auto last = current.find_last_not_of(" \t\r\n");
+    if (first != std::string::npos) {
+      const std::string value = current.substr(first, last - first + 1U);
+      if (std::find(result.begin(), result.end(), value) == result.end())
+        result.push_back(value);
+    }
+    current.clear();
+  };
+  for (std::size_t index = 0; index < text.size();) {
+    const bool chinese_comma =
+        index + 2U < text.size() &&
+        static_cast<unsigned char>(text[index]) == 0xefU &&
+        static_cast<unsigned char>(text[index + 1U]) == 0xbcU &&
+        static_cast<unsigned char>(text[index + 2U]) == 0x8cU;
+    if (text[index] == ',' || text[index] == ';' || text[index] == '\n' ||
+        chinese_comma) {
+      flush();
+      index += chinese_comma ? 3U : 1U;
+      continue;
+    }
+    current.push_back(text[index]);
+    ++index;
+  }
+  flush();
+  return result;
+}
+
+std::string join_aliases(const Json &aliases) {
+  std::string result;
+  if (!aliases.is_array())
+    return result;
+  for (const auto &alias : aliases) {
+    if (!alias.is_string())
+      continue;
+    if (!result.empty())
+      result += "，";
+    result += alias.get<std::string>();
+  }
+  return result;
+}
+
+void set_term_form(SettingsWindow &window, const std::string &canonical,
+                   const std::string &aliases, bool hotword, bool protect,
+                   bool is_new) {
+  window.selected_term = is_new ? "" : canonical;
+  gtk_entry_set_text(window.term_canonical, canonical.c_str());
+  gtk_entry_set_text(window.term_aliases, aliases.c_str());
+  gtk_switch_set_active(window.term_hotword, hotword);
+  gtk_switch_set_active(window.term_protect, protect);
+  gtk_button_set_label(GTK_BUTTON(window.term_save),
+                       is_new ? "添加术语" : "保存修改");
+  gtk_widget_set_sensitive(window.term_delete, !is_new);
+  gtk_widget_grab_focus(GTK_WIDGET(window.term_canonical));
+}
+
+void refresh_terms_ui(SettingsWindow &window);
+
+void refresh_protected_phrases(SettingsWindow &window,
+                               const Json &protected_phrases) {
+  GList *children =
+      gtk_container_get_children(GTK_CONTAINER(window.protected_list));
+  for (GList *item = children; item; item = item->next)
+    gtk_widget_destroy(GTK_WIDGET(item->data));
+  g_list_free(children);
+
+  if (!protected_phrases.is_array() || protected_phrases.empty()) {
+    GtkWidget *empty = gtk_label_new(
+        "暂无保护短语。只有需要保持原样、但不需要别名替换的表达才放在这里。");
+    gtk_label_set_xalign(GTK_LABEL(empty), 0.0F);
+    sui::add_class(empty, "row-subtitle");
+    gtk_box_pack_start(window.protected_list, empty, FALSE, FALSE, 0);
+    gtk_widget_show_all(GTK_WIDGET(window.protected_list));
+    return;
+  }
+  for (const auto &value : protected_phrases) {
+    if (!value.is_string())
+      continue;
+    const std::string phrase = value.get<std::string>();
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    sui::add_class(row, "card-row");
+    GtkWidget *label = gtk_label_new(phrase.c_str());
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+    GtkWidget *remove = gtk_button_new_with_label("删除");
+    g_object_set_data(G_OBJECT(remove), "vocotype-window", &window);
+    g_object_set_data_full(G_OBJECT(remove), "vocotype-phrase",
+                           g_strdup(phrase.c_str()), g_free);
+    g_signal_connect(
+        remove, "clicked",
+        G_CALLBACK(+[](GtkButton *button, gpointer) {
+          auto *self = static_cast<SettingsWindow *>(
+              g_object_get_data(G_OBJECT(button), "vocotype-window"));
+          const char *phrase = static_cast<const char *>(
+              g_object_get_data(G_OBJECT(button), "vocotype-phrase"));
+          const Json result =
+              vocotype::desktop::settings::remove_protected_phrase(
+                  phrase ? phrase : "");
+          set_label(self->terms_status,
+                    result.value("success", false)
+                        ? "保护短语已删除；下一次识别自动使用新词典"
+                        : "删除失败：" + result.value("error", "未知错误"));
+          if (result.value("success", false))
+            refresh_terms_ui(*self);
+        }),
+        nullptr);
+    gtk_box_pack_start(GTK_BOX(row), label, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(row), remove, FALSE, FALSE, 0);
+    gtk_box_pack_start(window.protected_list, row, FALSE, FALSE, 0);
+  }
+  gtk_widget_show_all(GTK_WIDGET(window.protected_list));
+}
+
+void select_term(SettingsWindow &window, const std::string &canonical) {
+  GtkTreeModel *model = GTK_TREE_MODEL(window.terms_filter);
+  GtkTreeIter iter;
+  if (!gtk_tree_model_get_iter_first(model, &iter))
+    return;
+  do {
+    gchar *value = nullptr;
+    gtk_tree_model_get(model, &iter, kTermCanonical, &value, -1);
+    const bool match = value && canonical == value;
+    g_free(value);
+    if (!match)
+      continue;
+    GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+    gtk_tree_view_set_cursor(window.terms_list, path, nullptr, FALSE);
+    gtk_tree_path_free(path);
+    return;
+  } while (gtk_tree_model_iter_next(model, &iter));
+}
+
+void refresh_terms_ui(SettingsWindow &window) {
+  const Json snapshot = vocotype::desktop::settings::terms_snapshot();
+  if (!snapshot.value("success", false)) {
+    set_label(window.terms_status,
+              "词典读取失败：" + snapshot.value("error", "未知错误"));
+    return;
+  }
+  const std::string selected = window.selected_term;
+  gtk_list_store_clear(window.terms_store);
+  const Json terms = snapshot.value("terms", Json::array());
+  for (const auto &term : terms) {
+    const std::string canonical = term.value("canonical", "");
+    const std::string aliases = join_aliases(term.value("aliases", Json::array()));
+    const bool hotword = term.value("hotword", false);
+    const bool protect = term.value("protect", true);
+    GtkTreeIter iter;
+    gtk_list_store_append(window.terms_store, &iter);
+    const std::string status =
+        std::string("热词：") + (hotword ? "开" : "关") +
+        "\n防改写：" + (protect ? "开" : "关");
+    gtk_list_store_set(window.terms_store, &iter, kTermCanonical,
+                       canonical.c_str(), kTermAliasCount,
+                       static_cast<int>(term.value("aliases", Json::array()).size()),
+                       kTermHotwordText, status.c_str(),
+                       kTermProtectText, protect ? "开" : "关",
+                       kTermAliases, aliases.c_str(), kTermHotword, hotword,
+                       kTermProtect, protect, -1);
+  }
+  const Json entitlement = snapshot.value("entitlement", Json::object());
+  const auto count = entitlement.value("term_count", terms.size());
+  const auto limit = entitlement.value("term_limit", 0U);
+  set_label(window.terms_quota,
+            limit == 0U ? "专业版 · 术语不限量"
+                        : "免费版 " + std::to_string(count) + "/" +
+                              std::to_string(limit));
+  refresh_protected_phrases(
+      window, snapshot.value("protected_phrases", Json::array()));
+  gtk_tree_model_filter_refilter(window.terms_filter);
+  if (!selected.empty())
+    select_term(window, selected);
+  else if (!terms.empty())
+    select_term(window, terms.front().value("canonical", ""));
+  else
+    set_term_form(window, "", "", true, true, true);
+}
+
 GtkWidget *build_terms(SettingsWindow &window) {
   const auto page = sui::make_page(
-      "词典", "添加人名、项目名和专业术语，提高离线识别准确率并保护固定表达。");
-  GtkWidget *toolbar = sui::make_button_row();
-  GtkWidget *reload = gtk_button_new_with_label("重新载入");
-  GtkWidget *save = gtk_button_new_with_label("验证并保存");
-  GtkWidget *open = gtk_button_new_with_label("在文件管理器中显示");
-  sui::set_button_suggested(save);
-  gtk_box_pack_start(GTK_BOX(toolbar), reload, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(toolbar), save, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(toolbar), open, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(page.content), toolbar, FALSE, FALSE, 0);
+      "用户词典", "管理标准词、可能误识别的说法和识别增强设置；保存后立即生效。");
 
-  GtkWidget *editor =
-      sui::make_scrolled_text(&window.terms, 440, true, GTK_WRAP_NONE);
-  gtk_widget_set_vexpand(editor, TRUE);
-  gtk_box_pack_start(GTK_BOX(page.content), editor, TRUE, TRUE, 0);
+  GtkWidget *header_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *add = gtk_button_new_with_label("添加术语");
+  GtkWidget *import = gtk_button_new_with_label("导入…");
+  GtkWidget *export_file = gtk_button_new_with_label("导出…");
+  GtkWidget *activate = gtk_button_new_with_label("激活");
+  sui::set_button_suggested(add);
+  window.terms_quota = GTK_LABEL(sui::make_status_label("免费版 0/20"));
+  gtk_widget_set_hexpand(GTK_WIDGET(window.terms_quota), TRUE);
+  gtk_widget_set_halign(GTK_WIDGET(window.terms_quota), GTK_ALIGN_END);
+  gtk_box_pack_start(GTK_BOX(header_actions), add, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(header_actions), import, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(header_actions), export_file, FALSE, FALSE, 0);
+  gtk_box_pack_end(GTK_BOX(header_actions), activate, FALSE, FALSE, 0);
+  gtk_box_pack_end(GTK_BOX(header_actions), GTK_WIDGET(window.terms_quota),
+                   TRUE, TRUE, 8);
+  gtk_box_pack_start(GTK_BOX(page.content), header_actions, FALSE, FALSE, 0);
+
+  GtkWidget *view_stack = gtk_stack_new();
+  gtk_stack_set_transition_type(GTK_STACK(view_stack),
+                                GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+  GtkWidget *switcher = gtk_stack_switcher_new();
+  gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(switcher),
+                               GTK_STACK(view_stack));
+  gtk_widget_set_halign(switcher, GTK_ALIGN_END);
+  gtk_box_pack_start(GTK_BOX(page.content), switcher, FALSE, FALSE, 0);
+
+  GtkWidget *dictionary = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+  window.terms_search = GTK_ENTRY(sui::make_entry(30));
+  gtk_entry_set_placeholder_text(window.terms_search,
+                                 "搜索标准词或可能误识别的说法");
+  gtk_box_pack_start(GTK_BOX(dictionary), GTK_WIDGET(window.terms_search),
+                     FALSE, FALSE, 0);
+
+  window.terms_store = gtk_list_store_new(
+      kTermColumnCount, G_TYPE_STRING, G_TYPE_INT, G_TYPE_STRING,
+      G_TYPE_STRING, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_BOOLEAN);
+  window.terms_filter = GTK_TREE_MODEL_FILTER(gtk_tree_model_filter_new(
+      GTK_TREE_MODEL(window.terms_store), nullptr));
+  gtk_tree_model_filter_set_visible_func(
+      window.terms_filter,
+      +[](GtkTreeModel *model, GtkTreeIter *iter, gpointer data) -> gboolean {
+        auto *self = static_cast<SettingsWindow *>(data);
+        const char *query = gtk_entry_get_text(self->terms_search);
+        if (!query || *query == '\0')
+          return TRUE;
+        gchar *canonical = nullptr;
+        gchar *aliases = nullptr;
+        gtk_tree_model_get(model, iter, kTermCanonical, &canonical,
+                           kTermAliases, &aliases, -1);
+        gchar *query_folded = g_utf8_casefold(query, -1);
+        gchar *canonical_folded = g_utf8_casefold(canonical ? canonical : "", -1);
+        gchar *aliases_folded = g_utf8_casefold(aliases ? aliases : "", -1);
+        const bool visible =
+            std::strstr(canonical_folded, query_folded) != nullptr ||
+            std::strstr(aliases_folded, query_folded) != nullptr;
+        g_free(canonical);
+        g_free(aliases);
+        g_free(query_folded);
+        g_free(canonical_folded);
+        g_free(aliases_folded);
+        return visible ? TRUE : FALSE;
+      },
+      &window, nullptr);
+  window.terms_list = GTK_TREE_VIEW(
+      gtk_tree_view_new_with_model(GTK_TREE_MODEL(window.terms_filter)));
+  gtk_tree_view_set_headers_visible(window.terms_list, TRUE);
+  const struct {
+    const char *title;
+    int column;
+    int width;
+  } columns[] = {{"标准词", kTermCanonical, 78},
+                 {"别名数", kTermAliasCount, 40},
+                 {"状态", kTermHotwordText, 118}};
+  for (const auto &column : columns) {
+    GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
+    g_object_set(renderer, "ellipsize", PANGO_ELLIPSIZE_END, nullptr);
+    GtkTreeViewColumn *view_column = gtk_tree_view_column_new_with_attributes(
+        column.title, renderer, "text", column.column, nullptr);
+    gtk_tree_view_column_set_min_width(view_column, column.width);
+    gtk_tree_view_column_set_resizable(view_column, TRUE);
+    gtk_tree_view_append_column(window.terms_list, view_column);
+  }
+  GtkWidget *list_scroll = gtk_scrolled_window_new(nullptr, nullptr);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(list_scroll),
+                                 GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+  gtk_container_add(GTK_CONTAINER(list_scroll), GTK_WIDGET(window.terms_list));
+
+  GtkWidget *master = sui::make_card();
+  GtkWidget *master_title = gtk_label_new("术语列表");
+  gtk_label_set_xalign(GTK_LABEL(master_title), 0.0F);
+  sui::add_class(master_title, "section-title");
+  gtk_box_pack_start(GTK_BOX(master), master_title, FALSE, FALSE, 8);
+  gtk_box_pack_start(GTK_BOX(master), list_scroll, TRUE, TRUE, 0);
+  gtk_widget_set_size_request(master, 294, 430);
+
+  GtkWidget *editor = sui::make_card();
+  GtkWidget *editor_title = gtk_label_new("编辑术语");
+  gtk_label_set_xalign(GTK_LABEL(editor_title), 0.0F);
+  sui::add_class(editor_title, "section-title");
+  gtk_box_pack_start(GTK_BOX(editor), editor_title, FALSE, FALSE, 8);
+  window.term_canonical = GTK_ENTRY(sui::make_entry(16));
+  gtk_entry_set_placeholder_text(window.term_canonical, "例如 Ghostty");
+  window.term_aliases = GTK_ENTRY(sui::make_entry(18));
+  gtk_entry_set_placeholder_text(window.term_aliases,
+                                 "例如 鬼斯提，格斯提（用逗号分隔）");
+  window.term_hotword = GTK_SWITCH(sui::make_switch());
+  window.term_protect = GTK_SWITCH(sui::make_switch());
+  const auto make_entry_field = [](const char *title, const char *subtitle,
+                                   GtkWidget *entry) {
+    GtkWidget *field = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+    sui::add_class(field, "card-row");
+    GtkWidget *title_label = gtk_label_new(title);
+    gtk_label_set_xalign(GTK_LABEL(title_label), 0.0F);
+    sui::add_class(title_label, "row-title");
+    GtkWidget *subtitle_label = gtk_label_new(subtitle);
+    gtk_label_set_xalign(GTK_LABEL(subtitle_label), 0.0F);
+    gtk_label_set_line_wrap(GTK_LABEL(subtitle_label), TRUE);
+    sui::add_class(subtitle_label, "row-subtitle");
+    gtk_widget_set_halign(entry, GTK_ALIGN_FILL);
+    gtk_widget_set_hexpand(entry, TRUE);
+    gtk_box_pack_start(GTK_BOX(field), title_label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(field), entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(field), subtitle_label, FALSE, FALSE, 0);
+    return field;
+  };
+  gtk_box_pack_start(GTK_BOX(editor),
+                     make_entry_field(
+                         "标准写法", "识别结果最终统一输出为这个写法。",
+                         GTK_WIDGET(window.term_canonical)),
+                     FALSE, FALSE, 0);
+  gtk_box_pack_start(
+      GTK_BOX(editor),
+      make_entry_field(
+          "可能误识别的说法（别名）",
+          "输入多项时用逗号分隔；匹配后自动替换为标准写法。",
+          GTK_WIDGET(window.term_aliases)),
+      FALSE, FALSE, 0);
+  gtk_box_pack_start(
+      GTK_BOX(editor),
+      sui::make_row("作为 ASR 热词",
+                    "提高该词在离线识别中的优先级，适合人名和专有名词。",
+                    GTK_WIDGET(window.term_hotword)),
+      FALSE, FALSE, 0);
+  gtk_box_pack_start(
+      GTK_BOX(editor),
+      sui::make_row("防止数字和格式改写",
+                    "保护标准写法，避免后续数字转换或格式整理再次修改。",
+                    GTK_WIDGET(window.term_protect)),
+      FALSE, FALSE, 0);
+  GtkWidget *editor_actions = sui::make_button_row();
+  window.term_save = gtk_button_new_with_label("保存修改");
+  window.term_delete = gtk_button_new_with_label("删除术语");
+  sui::set_button_suggested(window.term_save);
+  gtk_box_pack_start(GTK_BOX(editor_actions), window.term_save, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(editor_actions), window.term_delete, FALSE, FALSE,
+                     0);
+  gtk_box_pack_start(GTK_BOX(editor), editor_actions, FALSE, FALSE, 12);
+
+  GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+  gtk_paned_pack1(GTK_PANED(paned), master, FALSE, TRUE);
+  gtk_paned_pack2(GTK_PANED(paned), editor, TRUE, FALSE);
+  gtk_paned_set_position(GTK_PANED(paned), 310);
+  gtk_widget_set_vexpand(paned, TRUE);
+  gtk_box_pack_start(GTK_BOX(dictionary), paned, TRUE, TRUE, 0);
+
+  GtkWidget *protected_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+  GtkWidget *protected_help = gtk_label_new(
+      "保护短语只负责保持原样，不做别名替换。适合固定名称、口号和容易被数字转换误改的表达。");
+  gtk_label_set_xalign(GTK_LABEL(protected_help), 0.0F);
+  gtk_label_set_line_wrap(GTK_LABEL(protected_help), TRUE);
+  sui::add_class(protected_help, "row-subtitle");
+  gtk_box_pack_start(GTK_BOX(protected_page), protected_help, FALSE, FALSE, 0);
+  GtkWidget *protected_toolbar = sui::make_button_row();
+  window.protected_entry = GTK_ENTRY(sui::make_entry(34));
+  gtk_entry_set_placeholder_text(window.protected_entry,
+                                 "输入需要保持原样的短语");
+  GtkWidget *protected_add = gtk_button_new_with_label("添加保护短语");
+  sui::set_button_suggested(protected_add);
+  gtk_box_pack_start(GTK_BOX(protected_toolbar),
+                     GTK_WIDGET(window.protected_entry), TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(protected_toolbar), protected_add, FALSE, FALSE,
+                     0);
+  gtk_box_pack_start(GTK_BOX(protected_page), protected_toolbar, FALSE, FALSE,
+                     0);
+  GtkWidget *protected_card = sui::make_card();
+  window.protected_list = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
+  gtk_box_pack_start(GTK_BOX(protected_card),
+                     GTK_WIDGET(window.protected_list), FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(protected_page), protected_card, FALSE, FALSE, 0);
+
+  gtk_stack_add_titled(GTK_STACK(view_stack), dictionary, "dictionary",
+                       "用户词典");
+  gtk_stack_add_titled(GTK_STACK(view_stack), protected_page, "protected",
+                       "保护短语");
+  gtk_box_pack_start(GTK_BOX(page.content), view_stack, TRUE, TRUE, 0);
   window.terms_status = GTK_LABEL(sui::make_status_label(""));
   gtk_box_pack_start(GTK_BOX(page.content), GTK_WIDGET(window.terms_status),
                      FALSE, FALSE, 0);
 
-  g_signal_connect_swapped(
-      reload, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
-        set_text(self->terms, file_text(vocotype::desktop::terms_path()));
-        set_label(self->terms_status, "已重新载入");
+  GtkTreeSelection *selection =
+      gtk_tree_view_get_selection(window.terms_list);
+  g_signal_connect(
+      selection, "changed",
+      G_CALLBACK(+[](GtkTreeSelection *selected, gpointer data) {
+        auto *self = static_cast<SettingsWindow *>(data);
+        GtkTreeModel *model = nullptr;
+        GtkTreeIter iter;
+        if (!gtk_tree_selection_get_selected(selected, &model, &iter))
+          return;
+        gchar *canonical = nullptr;
+        gchar *aliases = nullptr;
+        gboolean hotword = FALSE;
+        gboolean protect = TRUE;
+        gtk_tree_model_get(model, &iter, kTermCanonical, &canonical,
+                           kTermAliases, &aliases, kTermHotword, &hotword,
+                           kTermProtect, &protect, -1);
+        set_term_form(*self, canonical ? canonical : "", aliases ? aliases : "",
+                      hotword == TRUE, protect == TRUE, false);
+        g_free(canonical);
+        g_free(aliases);
       }),
       &window);
   g_signal_connect_swapped(
-      save, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
-        try {
-          const std::string content = text_view_text(self->terms);
-          (void)vocotype::common::parse_terms_yaml_content(content);
-          write_text_atomic(vocotype::desktop::terms_path(), content);
+      window.terms_search, "changed",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        gtk_tree_model_filter_refilter(self->terms_filter);
+      }),
+      &window);
+  g_signal_connect_swapped(
+      add, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        set_term_form(*self, "", "", true, true, true);
+      }),
+      &window);
+  g_signal_connect_swapped(
+      window.term_save, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        const std::string canonical = gtk_entry_get_text(self->term_canonical);
+        const auto aliases = split_aliases(gtk_entry_get_text(self->term_aliases));
+        const bool hotword = gtk_switch_get_active(self->term_hotword) == TRUE;
+        const bool protect = gtk_switch_get_active(self->term_protect) == TRUE;
+        const Json result = self->selected_term.empty()
+                                ? vocotype::desktop::settings::append_term(
+                                      canonical, aliases, hotword, protect)
+                                : vocotype::desktop::settings::update_term(
+                                      self->selected_term, canonical, aliases,
+                                      hotword, protect);
+        if (!result.value("success", false)) {
           set_label(self->terms_status,
-                    "✓ 术语库已保存；下一次识别会自动热重载");
-        } catch (const std::exception &error) {
-          set_label(self->terms_status, std::string("未保存：") + error.what());
+                    "未保存：" + result.value("error", "未知错误"));
+          return;
         }
+        self->selected_term = canonical;
+        set_label(self->terms_status,
+                  "术语已保存；下一次识别会自动使用新词典");
+        refresh_terms_ui(*self);
       }),
       &window);
   g_signal_connect_swapped(
-      open, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
-        std::string error;
-        const std::string uri =
-            "file://" + vocotype::desktop::terms_path().parent_path().string();
-        if (!open_uri(GTK_WINDOW(self->window), uri, error))
-          set_label(self->terms_status, "打开目录失败：" + error);
+      window.term_delete, "clicked",
+      G_CALLBACK(+[](SettingsWindow *self) {
+        if (self->selected_term.empty())
+          return;
+        const Json result =
+            vocotype::desktop::settings::remove_term(self->selected_term);
+        if (!result.value("success", false)) {
+          set_label(self->terms_status,
+                    "删除失败：" + result.value("error", "未知错误"));
+          return;
+        }
+        self->selected_term.clear();
+        set_label(self->terms_status,
+                  "术语已删除；下一次识别会自动使用新词典");
+        refresh_terms_ui(*self);
       }),
       &window);
+  auto add_protected = +[](SettingsWindow *self) {
+    const Json result = vocotype::desktop::settings::append_protected_phrase(
+        gtk_entry_get_text(self->protected_entry));
+    if (!result.value("success", false)) {
+      set_label(self->terms_status,
+                "未添加：" + result.value("error", "未知错误"));
+      return;
+    }
+    gtk_entry_set_text(self->protected_entry, "");
+    set_label(self->terms_status, "保护短语已添加");
+    refresh_terms_ui(*self);
+  };
+  g_signal_connect_swapped(protected_add, "clicked", G_CALLBACK(add_protected),
+                           &window);
+  g_signal_connect_swapped(window.protected_entry, "activate",
+                           G_CALLBACK(add_protected), &window);
+
+  g_signal_connect_swapped(
+      import, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
+        GtkWidget *dialog = gtk_file_chooser_dialog_new(
+            "导入用户词典", GTK_WINDOW(self->window),
+            GTK_FILE_CHOOSER_ACTION_OPEN, "取消", GTK_RESPONSE_CANCEL,
+            "导入", GTK_RESPONSE_ACCEPT, nullptr);
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+          gchar *filename = gtk_file_chooser_get_filename(
+              GTK_FILE_CHOOSER(dialog));
+          const Json result =
+              vocotype::desktop::settings::import_terms(filename);
+          set_label(self->terms_status,
+                    result.value("success", false)
+                        ? "词典已导入；下一次识别自动使用"
+                        : "导入失败：" + result.value("error", "未知错误"));
+          if (result.value("success", false)) {
+            self->selected_term.clear();
+            refresh_terms_ui(*self);
+          }
+          g_free(filename);
+        }
+        gtk_widget_destroy(dialog);
+      }), &window);
+  g_signal_connect_swapped(
+      export_file, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
+        GtkWidget *dialog = gtk_file_chooser_dialog_new(
+            "导出用户词典", GTK_WINDOW(self->window),
+            GTK_FILE_CHOOSER_ACTION_SAVE, "取消", GTK_RESPONSE_CANCEL,
+            "导出", GTK_RESPONSE_ACCEPT, nullptr);
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog),
+                                          "vocotype-terms.yaml");
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+          gchar *filename = gtk_file_chooser_get_filename(
+              GTK_FILE_CHOOSER(dialog));
+          try {
+            write_text_atomic(filename,
+                              vocotype::desktop::settings::load_terms());
+            set_label(self->terms_status, "词典已导出");
+          } catch (const std::exception &error) {
+            set_label(self->terms_status,
+                      std::string("导出失败：") + error.what());
+          }
+          g_free(filename);
+        }
+        gtk_widget_destroy(dialog);
+      }), &window);
+  g_signal_connect_swapped(
+      activate, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
+        GtkWidget *dialog = gtk_dialog_new_with_buttons(
+            "激活专业版", GTK_WINDOW(self->window), GTK_DIALOG_MODAL,
+            "取消", GTK_RESPONSE_CANCEL, "输入序列号", GTK_RESPONSE_ACCEPT,
+            "在线激活", GTK_RESPONSE_APPLY, nullptr);
+        GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+        gtk_container_set_border_width(GTK_CONTAINER(content), 18);
+        GtkWidget *help = gtk_label_new(
+            "专业版可使用不限量术语。当前先预留签名许可证和在线激活接口，未配置服务时不会收集或上传序列号。");
+        gtk_label_set_xalign(GTK_LABEL(help), 0.0F);
+        gtk_label_set_line_wrap(GTK_LABEL(help), TRUE);
+        GtkWidget *serial = sui::make_entry(32);
+        gtk_entry_set_placeholder_text(GTK_ENTRY(serial), "输入序列号");
+        gtk_box_pack_start(GTK_BOX(content), help, FALSE, FALSE, 6);
+        gtk_box_pack_start(GTK_BOX(content), serial, FALSE, FALSE, 6);
+        gtk_widget_show_all(dialog);
+        const gint response = gtk_dialog_run(GTK_DIALOG(dialog));
+        if (response == GTK_RESPONSE_ACCEPT || response == GTK_RESPONSE_APPLY) {
+          const Json result = vocotype::desktop::settings::activate_license(
+              gtk_entry_get_text(GTK_ENTRY(serial)),
+              response == GTK_RESPONSE_APPLY);
+          set_label(self->terms_status,
+                    result.value("success", false)
+                        ? "激活成功"
+                        : "激活未完成：" +
+                              result.value("error", "未知错误"));
+          refresh_terms_ui(*self);
+        }
+        gtk_widget_destroy(dialog);
+      }), &window);
+
+  refresh_terms_ui(window);
   return page.scroller;
 }
 

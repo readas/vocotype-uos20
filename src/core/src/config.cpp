@@ -97,6 +97,7 @@ Json default_config_json() {
       {"normalization",
        {
            {"enabled", true},
+           {"preserve_small_quantities", true},
            {"compact_dates", true},
            {"compact_times", true},
            {"compact_distances", true},
@@ -190,6 +191,9 @@ AppConfig parse_config(const Json &value) {
   const Json normalization = merged.value("normalization", Json::object());
   config.normalization.enabled =
       bool_value_or(normalization, "enabled", config.normalization.enabled);
+  config.normalization.preserve_small_quantities = bool_value_or(
+      normalization, "preserve_small_quantities",
+      config.normalization.preserve_small_quantities);
   config.normalization.compact_dates = bool_value_or(
       normalization, "compact_dates", config.normalization.compact_dates);
   config.normalization.compact_times = bool_value_or(

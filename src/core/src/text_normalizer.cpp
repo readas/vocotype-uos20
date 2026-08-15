@@ -843,6 +843,11 @@ const std::vector<UString> kApproxMeasureTokens = {
     U"折",   U"个",   U"岁",   U"下",   U"%",    U"％",   U"℃"};
 const std::vector<UString> kCountClassifiers = {U"个", U"盒", U"件",
                                                 U"行", U"关", U"台"};
+const std::vector<UString> kConversationalClassifiers = {
+    U"个", U"台", U"件", U"人", U"位", U"名", U"次", U"项", U"份",
+    U"本", U"只", U"条", U"辆", U"家", U"组", U"类", U"种", U"套",
+    U"盒", U"瓶", U"杯", U"张", U"页", U"章", U"节", U"集", U"篇",
+    U"行", U"列", U"层", U"楼", U"场", U"遍", U"周", U"天"};
 const std::vector<UString> kNumericSuffixes = {U"以内", U"以上", U"以下",
                                                U"左右"};
 const std::vector<UString> kSemanticPrefixes = {
@@ -1172,6 +1177,20 @@ bool should_convert_general(UView body, UView previous, UView next,
   return false;
 }
 
+bool is_small_conversational_quantity(UView body, UView previous, UView next) {
+  if (body.size() != 1U ||
+      !starts_with_any(next, kConversationalClassifiers)) {
+    return false;
+  }
+  const UView context = rstrip_chars(previous, kContextSeparators);
+  if (ends_with(context, U"共") || ends_with(context, U"一共") ||
+      ends_with(context, U"总共")) {
+    return false;
+  }
+  const auto digit = value_digit(body.front());
+  return digit.has_value() && *digit >= '1' && *digit <= '9';
+}
+
 struct Candidate {
   enum class Type {
     money,
@@ -1321,7 +1340,8 @@ std::optional<Candidate> match_candidate(UView text, std::size_t offset) {
 
 std::optional<UString> replacement_for(const Candidate &candidate, UView source,
                                        const std::vector<Span> &protected_spans,
-                                       const std::vector<Span> &fixed_spans) {
+                                       const std::vector<Span> &fixed_spans,
+                                       bool preserve_small_quantities) {
   const UString original(
       source.substr(candidate.start, candidate.end - candidate.start));
   if (overlaps(candidate.start, candidate.end, protected_spans)) {
@@ -1409,6 +1429,11 @@ std::optional<UString> replacement_for(const Candidate &candidate, UView source,
     preserved = U"一";
   }
   const bool fixed = contained_by(candidate.start, candidate.end, fixed_spans);
+  if (preserve_small_quantities &&
+      is_small_conversational_quantity(body, previous,
+                                       UString(preserved) + UString(next))) {
+    return original;
+  }
   if (!should_convert_general(body, previous,
                               UString(preserved) + UString(next), fixed)) {
     return original;
@@ -1420,7 +1445,8 @@ std::optional<UString> replacement_for(const Candidate &candidate, UView source,
 }
 
 UString normalize_chinese_numbers(UView source,
-                                  const std::vector<Span> &protected_spans) {
+                                  const std::vector<Span> &protected_spans,
+                                  bool preserve_small_quantities) {
   if (source.empty()) {
     return {};
   }
@@ -1435,7 +1461,8 @@ UString normalize_chinese_numbers(UView source,
       continue;
     }
     output +=
-        *replacement_for(*candidate, source, protected_spans, fixed_spans);
+        *replacement_for(*candidate, source, protected_spans, fixed_spans,
+                         preserve_small_quantities);
     offset = candidate->end;
   }
   return output;
@@ -1762,7 +1789,8 @@ public:
       return encode_utf8(terms.text);
     }
     const UString numeric =
-        normalize_chinese_numbers(terms.text, terms.protected_spans);
+        normalize_chinese_numbers(terms.text, terms.protected_spans,
+                                  config_.preserve_small_quantities);
     const TermRewriteResult restyled = rewrite_terms(lexicon, numeric);
     return encode_utf8(
         apply_written_style(restyled.text, config_, restyled.protected_spans));

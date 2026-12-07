@@ -4923,7 +4923,7 @@ GtkWidget *build_feedback(SettingsWindow &window) {
               "\n\n<details><summary>VoCoType Doctor</summary>\n\n```text\n" +
               doctor_report() + "\n```\n</details>";
         const std::string uri =
-            "https://gitee.com/superyangchaoren/vocotype-uos20/issues/new?title=" +
+            "https://github.com/readas/vocotype-uos20/issues/new?title=" +
             uri_escape("[Feedback] ") + "&body=" + uri_escape(body);
         std::string error;
         if (!open_uri(GTK_WINDOW(self->window), uri, error))
@@ -5051,7 +5051,7 @@ GtkWidget *build_doctor(SettingsWindow &window) {
       project_link, "clicked", G_CALLBACK(+[](SettingsWindow *self) {
         std::string error;
         if (!open_uri(GTK_WINDOW(self->window),
-                      "https://gitee.com/superyangchaoren/vocotype-uos20",
+                      "https://github.com/readas/vocotype-uos20",
                       error))
           set_label(self->support_status, "打开本项目仓库失败：" + error);
       }),
@@ -5098,7 +5098,7 @@ GtkWidget *build_doctor(SettingsWindow &window) {
             "请描述问题、复现步骤和预期行为。\n\n```text\n" + report +
             "\n```\n";
         const std::string uri =
-            "https://gitee.com/superyangchaoren/vocotype-uos20/issues/new?title=" +
+            "https://github.com/readas/vocotype-uos20/issues/new?title=" +
             uri_escape(title) + "&body=" + uri_escape(body);
         std::string error;
         if (!open_uri(GTK_WINDOW(self->window), uri, error))

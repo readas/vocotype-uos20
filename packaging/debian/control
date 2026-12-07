@@ -5,7 +5,7 @@ Maintainer: 杨超人 <readas@126.com>
 Build-Depends: @BUILD_DEPENDS@
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
-Homepage: https://gitee.com/superyangchaoren/vocotype-uos20
+Homepage: https://github.com/readas/vocotype-uos20
 
 Package: @PACKAGE_NAME@
 Architecture: amd64

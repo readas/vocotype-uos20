@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: VoCoType UOS20
-Source: https://gitee.com/superyangchaoren/vocotype-uos20
+Source: https://github.com/readas/vocotype-uos20
 Upstream-Source: https://github.com/LeonardNJU/VocoType-linux
 Upstream-Baseline: VocoType-linux 5.0.0, commit 6dfe8b44d5e0ccefc43369392a72b628c6115160
 

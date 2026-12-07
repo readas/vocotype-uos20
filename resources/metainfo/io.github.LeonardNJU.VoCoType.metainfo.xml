@@ -18,9 +18,9 @@
     <binary>vocotype-settings</binary>
     <binary>vocotype-uos-daemon</binary>
   </provides>
-  <url type="homepage">https://gitee.com/superyangchaoren/vocotype-uos20</url>
-  <url type="bugtracker">https://gitee.com/superyangchaoren/vocotype-uos20/issues</url>
-  <url type="vcs-browser">https://gitee.com/superyangchaoren/vocotype-uos20</url>
+  <url type="homepage">https://github.com/readas/vocotype-uos20</url>
+  <url type="bugtracker">https://github.com/readas/vocotype-uos20/issues</url>
+  <url type="vcs-browser">https://github.com/readas/vocotype-uos20</url>
   <url type="contribute">https://github.com/LeonardNJU/VocoType-linux</url>
   <developer id="com.gitee.superyangchaoren">
     <name>VoCoType UOS20 contributors</name>

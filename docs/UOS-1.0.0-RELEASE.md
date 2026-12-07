@@ -2,7 +2,7 @@
 
 ## 项目身份
 
-VoCoType UOS20 是独立维护的 UOS 20 衍生项目，项目仓库为 <https://gitee.com/superyangchaoren/vocotype-uos20>。它不是上游 VocoType-linux 的官方 UOS 版本。
+VoCoType UOS20 是独立维护的 UOS 20 衍生项目，项目仓库为 <https://github.com/readas/vocotype-uos20>。它不是上游 VocoType-linux 的官方 UOS 版本。
 
 本版本的上游基线是 [LeonardNJU/VocoType-linux](https://github.com/LeonardNJU/VocoType-linux) 5.0.0，基线提交为 `6dfe8b44d5e0ccefc43369392a72b628c6115160`。
 

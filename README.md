@@ -1,5 +1,41 @@
 # VoCoType UOS20
 
+**English** | [中文](#中文说明)
+
+## English
+
+VoCoType UOS20 is an offline voice input tool built independently for UnionTech **UOS Desktop 20** (X11, Fcitx 4). It provides global push-to-talk via a standalone user service — it does **not** replace your existing Fcitx 4 input method.
+
+> This is an independent derivative project. It is **not** the official UOS edition of VocoType-linux and is not supported by the upstream maintainers.
+
+**Key features**
+
+- Hold `F9` to record; release for on-device recognition and instant text insertion.
+- Fully offline FunASR/ONNX recognition on x86_64 — no GPU, no cloud.
+- Results are copied to the clipboard and kept in a local history.
+- Live volume waveform and a bottom status capsule.
+- Microphone test, offline model download/verification/repair, dictionaries, recognition history, and a Doctor tool.
+- Optional OpenAI-compatible API polishing and safe voice editing.
+- Native GTK 3 settings UI that follows UOS DPI and 1.5× scaling.
+
+**Licensing & upstream** — GPL-3.0-or-later. Derived from [LeonardNJU/VocoType-linux](https://github.com/LeonardNJU/VocoType-linux) 5.0.0 (baseline commit [`6dfe8b4`](https://github.com/LeonardNJU/VocoType-linux/commit/6dfe8b44d5e0ccefc43369392a72b628c6115160)); upstream GPL notices, copyright and third-party notices are retained. Speech-model weights are **not** bundled — the settings UI downloads them from ModelScope and verifies each file against a pinned SHA-256 digest. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/THIRD_PARTY_MODELS.md](docs/THIRD_PARTY_MODELS.md).
+
+**Quick start**
+
+```bash
+git clone https://github.com/readas/vocotype-uos20.git
+cd vocotype-uos20
+bash scripts/install/uos/install.sh --download-models
+```
+
+After installing, hold `F9` in any text field and speak.
+
+**Build the DEB** — `bash packaging/scripts/build-uos-worktree-deb.sh` (expected artifact: `vocotype-uos20_1.0.0-1uos1_amd64.deb`).
+
+**Scope** — UOS Desktop 20 Professional, x86_64, X11 sessions, Fcitx 4. Upstream macOS / Fcitx 5 / IBus code is kept for core sync and GPL source-provision compliance, but is outside the 1.0.0 support scope.
+
+## 中文说明
+
 VoCoType UOS20 是面向统信 UOS Desktop 20、X11 和 Fcitx 4 环境独立开发的离线语音输入工具。它通过独立用户服务提供全局按住说话，不替换用户现有的 Fcitx 4 输入法。
 
 > 本项目是独立的衍生项目，不是 VocoType-linux 的官方 UOS 版本，也不由上游维护者提供支持。
@@ -8,7 +44,7 @@ VoCoType UOS20 是面向统信 UOS Desktop 20、X11 和 Fcitx 4 环境独立开�
 
 | 项目 | 地址 / 版本 |
 |---|---|
-| 本项目 | [superyangchaoren/vocotype-uos20](https://gitee.com/superyangchaoren/vocotype-uos20) |
+| 本项目 | [readas/vocotype-uos20](https://github.com/readas/vocotype-uos20) |
 | 当前版本 | **1.0.0** |
 | 上游项目 | [LeonardNJU/VocoType-linux](https://github.com/LeonardNJU/VocoType-linux) |
 | 上游基线 | **VocoType-linux 5.0.0**，基线提交 [`6dfe8b4`](https://github.com/LeonardNJU/VocoType-linux/commit/6dfe8b44d5e0ccefc43369392a72b628c6115160) |
@@ -38,7 +74,7 @@ VoCoType UOS20 是面向统信 UOS Desktop 20、X11 和 Fcitx 4 环境独立开�
 ## 快速开始
 
 ```bash
-git clone https://gitee.com/superyangchaoren/vocotype-uos20.git
+git clone https://github.com/readas/vocotype-uos20.git
 cd vocotype-uos20
 bash scripts/install/uos/install.sh --download-models
 ```
@@ -64,7 +100,7 @@ ctest --test-dir build/uos-x11 --output-on-failure
 
 ## 问题反馈
 
-- 本项目问题：[Gitee Issues](https://gitee.com/superyangchaoren/vocotype-uos20/issues)
+- 本项目问题：[GitHub Issues](https://github.com/readas/vocotype-uos20/issues)
 - 上游通用问题：请先确认在未修改的 VocoType-linux 上也能复现，再按上游贡献规则提交。
 
 维护者：杨超人 `<readas@126.com>`
